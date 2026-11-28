@@ -245,6 +245,10 @@ var ErrNotRegular = errors.New("not a regular file")
 // ErrTooLarge is wrapped by the error of a read of a file longer than [MaxReadSize].
 var ErrTooLarge = errors.New("the file is longer than the limit of a read")
 
+// ErrChanged is wrapped by the error of [ReadFileOnce] that finds the file longer or shorter than its open
+// status said: the file changed while it was read.
+var ErrChanged = errors.New("the file changed while it was read")
+
 // ErrTooMany is wrapped by the error of a read that finds more lines in a journal than
 // [MaxJournalLines], or more names in a folder than [MaxDirEntries].
 var ErrTooMany = errors.New("the file or folder holds more lines or names than the limit of a read")

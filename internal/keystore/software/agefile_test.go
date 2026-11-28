@@ -351,8 +351,8 @@ func TestPassphraseFileAtTheProductionWorkFactorRunsRealScrypt(t *testing.T) {
 	if !samePublic(k, got) {
 		t.Error("another public key")
 	}
-	if p := src.purposes(); len(p) != 2 || p[0] != p[1] || p[0] != (Purpose{Label: "A", File: FileX509}) {
-		t.Errorf("one ask for the save and one for the open, got %v", p)
+	if p := src.purposes(); len(p) != 2 || p[0] != (Purpose{Label: "A", File: FileX509, Role: Choose}) || p[1] != (Purpose{Label: "A", File: FileX509}) {
+		t.Errorf("one ask as Choose for the save and one as KeyFile for the open, got %v", p)
 	}
 
 	t.Run("a wrong passphrase", func(t *testing.T) {
@@ -809,7 +809,11 @@ func TestEachKeyAsksTheSourceOnceWithItsPurposeAndTheWrittenFilesAskForTheRootTh
 	if err := s.SaveRemoval("A", f.removal); err != nil {
 		t.Fatal(err)
 	}
-	want := []Purpose{{Label: "A", File: FileX509}, {Label: "A", File: FileOpenPGP}, {Label: "A", File: FileRevocation}, {Label: "A", File: FileRemoval}}
+	opens := []Purpose{{Label: "A", File: FileX509}, {Label: "A", File: FileOpenPGP}, {Label: "A", File: FileRevocation}, {Label: "A", File: FileRemoval}}
+	want := make([]Purpose, len(opens))
+	for i, p := range opens {
+		want[i] = Purpose{Label: p.Label, File: p.File, Role: Choose} // every write of a new file asks for a new passphrase
+	}
 	if got := src.purposes(); !samePurposes(got, want) {
 		t.Fatalf("saves asked %v, want %v", got, want)
 	}
@@ -825,7 +829,7 @@ func TestEachKeyAsksTheSourceOnceWithItsPurposeAndTheWrittenFilesAskForTheRootTh
 	if _, err := s.ReadRemoval(bg(), "A"); err != nil {
 		t.Fatal(err)
 	}
-	if got := src.purposes(); !samePurposes(got, append(append([]Purpose{}, want...), want...)) {
+	if got := src.purposes(); !samePurposes(got, append(append([]Purpose{}, want...), opens...)) {
 		t.Errorf("saves and opens asked %v", got)
 	}
 }
@@ -844,7 +848,9 @@ func samePurposes(a, b []Purpose) bool {
 
 func TestASourceThatAnswersPerKeyGivesEachFileItsOwnPassphrase(t *testing.T) {
 	lowWork(t)
-	src := &passSource{def: testPass, by: map[Purpose]string{{Label: "A", File: FileOpenPGP}: testPass2}}
+	src := &passSource{def: testPass, by: map[Purpose]string{
+		{Label: "A", File: FileOpenPGP, Role: Choose}: testPass2, {Label: "A", File: FileOpenPGP}: testPass2,
+	}}
 	s, _, keys := openPassStore(t, src)
 	f := makeFourFiles(t)
 	if err := s.SaveX509("A", f.k); err != nil {

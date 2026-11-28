@@ -41,14 +41,16 @@ const (
 type Role uint8
 
 const (
-	// KeyFile is the passphrase of a key file that the call opens (the zero value).
+	// KeyFile is the passphrase of a key file that already exists and that the call opens (the
+	// zero value). The store never asks with it for a write.
 	KeyFile Role = iota
 	// Import is the passphrase of a file that an OpenPGP program exported, which the call reads
 	// to keep its key. It was chosen under the rules of that program, not of this package, so the
 	// rule of at least 15 characters does not apply to it, and it may be as long as
 	// [openpgp.MaxForeignPassphraseBytes]. It must not be empty.
 	Import
-	// Choose is a new passphrase for a key file that the call writes. It is held to the rules of
+	// Choose is a new passphrase for a key file that the call writes: every write of a new
+	// encrypted file asks with it. It is held to the rules of
 	// [CheckPassphrase].
 	Choose
 )

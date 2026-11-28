@@ -34,7 +34,28 @@ const maxEmptyReads = 100
 // errPassphraseRule is the one error of a passphrase that is refused. It names the rule and holds
 // no byte of the passphrase.
 func errPassphraseRule(rule string) error {
-	return refuse(ErrPassphrase, "%s", rule)
+	return &ruleError{rule: rule}
+}
+
+// ruleError is an [ErrPassphrase] that is a rule's own sentence: it holds no byte of the passphrase, and a caller can show it.
+// A source that fails for another reason (a descriptor that cannot be read, a reader that gives nothing) wraps [ErrPassphrase]
+// too, and is not one of these.
+type ruleError struct{ rule string }
+
+func (e *ruleError) Error() string { return ErrPassphrase.Error() + ": " + e.rule }
+func (e *ruleError) Unwrap() error { return ErrPassphrase }
+
+// RuleRefusal is the error of a passphrase that a rule refuses, with the rule's own sentence. It matches [ErrPassphrase].
+func RuleRefusal(rule string) error { return errPassphraseRule(rule) }
+
+// RuleWords returns the sentence of the rule that refused a passphrase, when err is (or wraps) such a refusal, and false for
+// any other error, also one that wraps [ErrPassphrase] for another reason.
+func RuleWords(err error) (string, bool) {
+	var re *ruleError
+	if errors.As(err, &re) {
+		return re.rule, true
+	}
+	return "", false
 }
 
 // CheckPassphrase says whether p is acceptable as the passphrase of a key file (record 0002, rule

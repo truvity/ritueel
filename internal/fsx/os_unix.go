@@ -191,7 +191,14 @@ const dirChunk = 1024
 // a device is not touched), opens it without following a link and without waiting, and asks
 // the open file again, because the name can be swapped between the two: only a regular file is
 // read, and at most [MaxReadSize] bytes of it.
-func (d *osDir) ReadFile(name string) ([]byte, error) {
+func (d *osDir) ReadFile(name string) ([]byte, error) { return d.ReadFileMax(name, MaxReadSize) }
+
+// ReadFileMax is ReadFile with a limit of its own, at most [MaxReadSize]: the size comes from the open file's status and a file
+// longer than limit is refused before one byte of it is read, and the read takes at most limit and one byte more.
+func (d *osDir) ReadFileMax(name string, limit int64) ([]byte, error) {
+	if limit < 0 || limit > MaxReadSize {
+		limit = MaxReadSize
+	}
 	if err := checkElem(name); err != nil {
 		return nil, err
 	}
@@ -216,9 +223,9 @@ func (d *osDir) ReadFile(name string) ([]byte, error) {
 			_ = unix.Close(nfd)
 			return err
 		}
-		if st.Size > MaxReadSize {
+		if st.Size > limit {
 			_ = unix.Close(nfd)
-			return fmt.Errorf("%w: %d bytes, more than %d", ErrTooLarge, st.Size, MaxReadSize)
+			return fmt.Errorf("%w: %d bytes, more than %d", ErrTooLarge, st.Size, limit)
 		}
 		// It is a regular file: the read does not wait, and the descriptor can be a plain one.
 		if err := unix.SetNonblock(nfd, false); err != nil {
@@ -228,14 +235,78 @@ func (d *osDir) ReadFile(name string) ([]byte, error) {
 		f := os.NewFile(uintptr(nfd), "file")
 		defer func() { _ = f.Close() }() // a read-only handle: its close says nothing the read did not
 		// The size can have grown since the stat: read one byte more than the limit to see it.
-		data, err = io.ReadAll(io.LimitReader(f, MaxReadSize+1))
+		data, err = io.ReadAll(io.LimitReader(f, limit+1))
 		if err != nil {
 			return err
 		}
-		if len(data) > MaxReadSize {
+		if int64(len(data)) > limit {
 			data = nil
-			return fmt.Errorf("%w: more than %d bytes", ErrTooLarge, MaxReadSize)
+			return fmt.Errorf("%w: more than %d bytes", ErrTooLarge, limit)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// ReadFileOnce reads the regular file name as ReadFile does, for a file that may hold a secret: the size comes
+// from the open file's own status and is checked against [MaxReadSize] before anything is allocated, one buffer
+// of that size is allocated and filled, a file that is longer or shorter at the end of the read is refused, and
+// the buffer is cleared on every error. No buffer grows, so no earlier copy of the content is left uncleared.
+func (d *osDir) ReadFileOnce(name string) ([]byte, error) {
+	if err := checkElem(name); err != nil {
+		return nil, err
+	}
+	var data []byte
+	err := d.with(func(fd int) error {
+		var st unix.Stat_t
+		if err := unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return err
+		}
+		if err := regularOrRefuse(uint32(st.Mode)); err != nil {
+			return err
+		}
+		nfd, err := unix.Openat(fd, name, readFlags, 0)
+		if err != nil {
+			return classify(fd, name, err)
+		}
+		if err := unix.Fstat(nfd, &st); err != nil {
+			_ = unix.Close(nfd)
+			return err
+		}
+		if err := regularOrRefuse(uint32(st.Mode)); err != nil {
+			_ = unix.Close(nfd)
+			return err
+		}
+		if st.Size < 0 || st.Size > MaxReadSize {
+			_ = unix.Close(nfd)
+			return fmt.Errorf("%w: %d bytes, more than %d", ErrTooLarge, st.Size, MaxReadSize)
+		}
+		if err := unix.SetNonblock(nfd, false); err != nil {
+			_ = unix.Close(nfd)
+			return err
+		}
+		f := os.NewFile(uintptr(nfd), "file")
+		defer func() { _ = f.Close() }() // a read-only handle: its close says nothing the read did not
+		buf := make([]byte, st.Size)
+		fail := func(err error) error {
+			clear(buf)
+			return err
+		}
+		if _, err := io.ReadFull(f, buf); err != nil {
+			if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+				return fail(fmt.Errorf("%w: the file is shorter than it was when it was opened", ErrChanged))
+			}
+			return fail(err)
+		}
+		var more [1]byte
+		if n, _ := f.Read(more[:]); n != 0 {
+			more[0] = 0
+			return fail(fmt.Errorf("%w: the file is longer than it was when it was opened", ErrChanged))
+		}
+		data = buf
 		return nil
 	})
 	if err != nil {
