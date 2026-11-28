@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-*Built for one case. This is version 1 of the files that a ceremony of [record 0005](../decisions/0005-a-ceremony-and-where-it-runs.md) writes into a ceremony folder, under the rules of [record 0006](../decisions/0006-bundle-history-and-trust-files.md). The command `ritueel apply` writes them for the first `apply` of an x509 test root, run directly or from a saved plan ([the command](/reference/cli/#built-so-far)), and the command `ritueel check history` reads them. Every other ceremony, the trace area of the stick and the command `close` are not built. The code is [issue #9](https://github.com/truvity/ritueel/issues/9), in M2; it follows this page.*
+*Built for one case. This is version 1 of the files that a ceremony of [record 0005](../decisions/0005-a-ceremony-and-where-it-runs.md) writes into a ceremony folder, under the rules of [record 0006](../decisions/0006-bundle-history-and-trust-files.md). The command `ritueel apply` writes them for the first `apply` of an x509 test root, run directly or from a saved plan ([the command](/reference/cli/#built-so-far)), and the plan of the adoption of a person's own key with `--plan-only --import`, and the command `ritueel check history` reads them. Every other ceremony, the trace area of the stick and the command `close` are not built. The code is [issue #9](https://github.com/truvity/ritueel/issues/9), in M2; it follows this page.*
 
 A cite such as (0005 rule 12) names the rule that decides the statement. A statement marked Proposed is not decided and names its open issue. What is later is listed at the end.
 
@@ -116,15 +116,17 @@ The member `ritueel` holds the version of the program that made the plan, its sy
 
 That the plan lists the wanted files it used by digest, what it applies and what it leaves out with the reason is decided (0005 rule 7). The names of the three members, and of the members inside `applies` and `leaves_out` (an object and a change; a reason as text), are Proposed ([#8](https://github.com/truvity/ritueel/issues/8)).
 
+The plan of an adoption of a person's own key ([the plan of an adoption](/reference/personal-openpgp/#the-plan-of-an-adoption)) has `version`, `ceremony`, `command`, `made_at`, `ritueel`, `ceremony_time`, `wanted`, `applies`, `leaves_out`, `root`, `signatures` and `trust_sequence`, and one more member, `adoption`: the public facts of the key, each user ID with its action (`keep`, `add` or `retire`), the subkeys, the counts of what stays and of what is left out, the reasons of the key revocations, and the names of the files a run writes. It has `last_record_sha256` only in a bundle that holds a closing record: the closing record that ends the history, which the record of the adoption then follows. The first plan of a bundle has none. It has no `arguments`, `inputs`, `base_sequence`, `births` or `touches`, because an adoption makes no key and signs with a key file; its `trust_sequence` is 1. The plan holds public facts only. Of the exported file it holds the SHA-256 and nothing else. Each of its `signatures` has a `tbs_sha256`. The `subject` of a signature on a user ID is the label, a slash and `user-id-` with the place of the user ID in `adoption.user_ids`, from 1.
+
 Each member of `signatures`:
 
 | Member | Meaning |
 |---|---|
 | `n` | Its place in the order, from 1. |
-| `kind` | `intermediate-certificate`, `subkey-binding`, `root-certificate`, `primary-self-signature`, `primary-revocation` (at the birth of an OpenPGP primary, and again by `apply` for the reasons in the wanted root file; one for each reason, with a `reason` member: 0007 rules 21 and 23), `root-removal` (the removal authorisation, at the birth of a root key: 0007 rule 22), `cross-certificate` and `openpgp-vouch` (when a key is added: 0007 rule 7), `root-list`, and from M4 `crl` and `ssh-ca-key-list`. |
+| `kind` | `intermediate-certificate`, `subkey-binding`, `root-certificate`, `primary-self-signature` (also each self-signature of a user ID and the direct-key signature of an adopted key), `primary-revocation` (at the birth of an OpenPGP primary, and again by `apply` for the reasons in the wanted root file; one for each reason, with a `reason` member: 0007 rules 21 and 23), `user-id-revocation` (the revocation of a user ID that an adoption retires, with a `reason` member: record 0008, rule 16; the journal of signatures takes this kind now, and no run writes a line of it before an adoption can be run), `root-removal` (the removal authorisation, at the birth of a root key: 0007 rule 22), `cross-certificate` and `openpgp-vouch` (when a key is added: 0007 rule 7), `root-list`, and from M4 `crl` and `ssh-ca-key-list`. |
 | `key` | The fingerprint of the signing key: the root key's X.509 key or its OpenPGP primary. |
 | `subject` | What is signed for: the request's stem, or the root key's label for its own certificate, self-signature, revocation, CRL, root list and SSH CA key list. |
-| `reason` | For `primary-revocation`: `compromised`, `superseded`, `retired` or `no-reason` (0007 rules 21 and 23). |
+| `reason` | For `primary-revocation`: `compromised`, `superseded`, `retired` or `no-reason` (0007 rules 21 and 23). For `user-id-revocation`: `no-longer-valid`. |
 | `serial` | For a certificate: the serial number, in lower-case hexadecimal, drawn here. |
 | `not_before`, `not_after` | For a certificate or a binding: the validity it gives. |
 | `tbs_sha256` | The SHA-256 of the exact bytes the key signs: the DER `TBSCertificate`, the OpenPGP data hashed for the signature (RFC 9580, section 5.2.4), the JWS signing input of the root list (one for each root key that signs it) or of the SSH CA key list, or the DER `TBSCertList` of a CRL. |
