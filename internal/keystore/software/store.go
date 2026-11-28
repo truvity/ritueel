@@ -35,10 +35,12 @@ const (
 
 // PassphraseSource gives the passphrase of one key. It is the plug of the passphrase mode: the
 // store calls it once for each key that a call saves or opens (an X.509 key, an OpenPGP primary),
-// never twice for the same key in one call, and never keeps what it returns. The one call that asks
-// twice is [Store.SaveAdopted] for an export that is protected: first for the passphrase of the
-// exported file (the role [Import]), then for the new passphrase of the key file (the role
-// [Choose]); the purpose says which. A Config for a test root must not set it. [ReaderSource] reads
+// never twice for the same key in one call, and never keeps what it returns. The role of the
+// purpose says what the passphrase is for: every write of a new key file (a born key, a stored
+// revocation or removal, an adopted key) asks with [Choose], and the zero role [KeyFile] is only
+// the opening of a file that exists. The one call that asks twice is [Store.SaveAdopted] for an
+// export that is protected: first for the passphrase of the exported file ([Import]), then for the
+// new passphrase of the key file ([Choose]). A Config for a test root must not set it. [ReaderSource] reads
 // the passphrases from a reader, one line each, in the order that the store asks; a prompt at a
 // terminal is the caller's to build.
 type PassphraseSource interface {
@@ -90,6 +92,8 @@ type Store struct {
 	source PassphraseSource // the passphrases of a passphrase root; nil for a test root
 	closed bool
 	stop   error // the first error of the writer; set once
+	// decrypted is true once a key file of this store was decrypted with a passphrase.
+	decrypted bool
 }
 
 // Open checks the key directory ([CheckKeyDir]), opens the resolved folder that was checked with
@@ -140,6 +144,22 @@ func Open(cfg Config) (*Store, error) {
 		st.format, st.source = ageFormat{}, cfg.Passphrases
 	}
 	return st, nil
+}
+
+// OneNewPassphrase reports whether the key files of this store have ONE passphrase by construction: the store is of
+// the passphrase mode and its source is a [Session] built with [ZeroIsChosen], which answers the role [Choose] from
+// memory for every file that is written and answers every opening of a file with that same passphrase. A caller that
+// writes several files in one ceremony and opens them again asks it before it writes the first (the adoption of a
+// person's key does), since without it a person can be asked a new passphrase for each file, or another one for an
+// opening than for the file, and nothing stops them.
+func (s *Store) OneNewPassphrase() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.source.(*Session)
+	return ok && sess != nil && s.mode == ModePassphrase && sess.zero == ZeroIsChosen
 }
 
 // nilSource reports whether a source is nil: a nil interface, or a nil pointer, map, function or
@@ -412,7 +432,7 @@ func (s *Store) write(kind FileKind, label, reason string, payload []byte, verif
 	if err != nil {
 		return err
 	}
-	return s.writeTo(context.Background(), name, before, Purpose{Label: label, File: kind, Role: KeyFile}, kind, payload, verify, done)
+	return s.writeTo(context.Background(), name, before, Purpose{Label: label, File: kind, Role: Choose}, kind, payload, verify, done)
 }
 
 // target looks at the place of a file before anything is made for it: the name, the key directory,
@@ -697,8 +717,13 @@ func (s *Store) read(ctx context.Context, kind FileKind, label, reason string) (
 	if name == "" || fsx.CheckName(name) != nil {
 		return nil, refuse(ErrParams, "the file name is not valid")
 	}
-	file, err := fsx.ReadFile(s.fsys, name)
+	// The limit of the store is judged on the open file before a byte is read: a key file is never longer than it, and a
+	// hostile folder cannot make the program read megabytes to refuse a file.
+	file, err := fsx.ReadFileMax(s.fsys, name, MaxKeyFileSize)
 	if err != nil {
+		if errors.Is(err, fsx.ErrTooLarge) {
+			return nil, refuse(ErrKeyFile, "the key file is longer than %d bytes", MaxKeyFileSize)
+		}
 		if errors.Is(err, fs.ErrNotExist) {
 			if other := fileName(otherMode(s.mode), label, kind, reason); s.exists(other) {
 				return nil, refuse(ErrWrongMode, "the key file of the label is a file of the other mode")
@@ -722,7 +747,7 @@ func (s *Store) read(ctx context.Context, kind FileKind, label, reason string) (
 	if err := sf.inspect(file); err != nil {
 		return nil, err
 	}
-	pass, err := s.passphrase(ctx, Purpose{Label: label, File: kind})
+	pass, err := s.passphrase(ctx, Purpose{Label: label, File: kind, Role: KeyFile})
 	if err != nil {
 		return nil, err
 	}
@@ -730,7 +755,22 @@ func (s *Store) read(ctx context.Context, kind FileKind, label, reason string) (
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return sf.unwrapWith(pass, kind, file)
+	out, err := sf.unwrapWith(pass, kind, file)
+	if err == nil {
+		s.decrypted = true
+	}
+	return out, err
+}
+
+// Decrypted says whether a key file of this store was decrypted with a passphrase since it was opened. A caller that opens
+// several files under one passphrase uses it to tell a passphrase that opens nothing from one file that does not open.
+func (s *Store) Decrypted() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.decrypted
 }
 
 // exists reports whether the key directory lists a name. It never reads the file.

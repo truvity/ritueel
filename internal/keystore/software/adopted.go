@@ -258,9 +258,10 @@ func (s *Store) OpenAdopted(ctx context.Context, label string, want Expect) (*Ad
 	return s.openAdopted(ctx, label, want)
 }
 
-// CheckAdopted is the check of a restore drill on a copy of the key directory: it makes the checks
-// of [Store.OpenAdopted], then signs a random digest and verifies the signature with the public key,
-// then wipes the key. It returns no signer.
+// CheckAdopted is the check that the run of an adoption makes of the key it has just kept: it makes the checks of
+// [Store.OpenAdopted], then signs a random digest and verifies the signature with the public key, then wipes the key. It returns
+// no signer. It signs once, so it is not the check of a restore drill, which signs nothing and opens the key with
+// [Store.OpenAdopted].
 func (s *Store) CheckAdopted(ctx context.Context, label string, want Expect) error {
 	k, err := s.openAdopted(ctx, label, want)
 	if err != nil {
@@ -319,7 +320,7 @@ func readAdoptedPayload(payload []byte, want adoptedFacts, what string) (*Adopte
 	}
 	if d := want.differs(pub); len(d) != 0 {
 		secret.Wipe()
-		return nil, refuse(ErrKeyFile, "%s: %s differ", what, strings.Join(d, ", "))
+		return nil, fmt.Errorf("%w: %s: %s differ", otherKey{}, what, strings.Join(d, ", "))
 	}
 	return newAdoptedKey(secret, pub)
 }

@@ -86,6 +86,46 @@ func Check(keyDir, bundleDir string) error {
 	return err
 }
 
+// Place says where a folder stands against a bundle: the bundle folder itself or inside it, or inside the work
+// tree of the repository that holds the bundle. It is the judgement of [CheckStat] for a folder that is not a
+// key directory, so that a file that must stay out of the bundle is judged by the same rule.
+type Place struct {
+	// InBundle is true when the folder is the bundle folder or inside it, links resolved.
+	InBundle bool
+	// InRepository is true when the folder is inside the work tree of a repository that holds the bundle.
+	InRepository bool
+}
+
+// Where judges folder against bundleDir by the rules of [CheckStat], without the rules that are the key
+// directory's alone: both paths have their links resolved, both must be folders, and the answers are the two of
+// [Place]. A path that cannot be resolved is an [ErrKeyDir] with fixed words and no path.
+func Where(folder, bundleDir string) (Place, error) {
+	if bundleDir == "" || folder == "" {
+		return Place{}, refuse(ErrParams, "a folder is empty")
+	}
+	bundle, err := resolve(bundleDir)
+	if err != nil {
+		return Place{}, refuse(ErrKeyDir, "the bundle folder %s", why(err))
+	}
+	dir, err := resolve(folder)
+	if err != nil {
+		return Place{}, refuse(ErrKeyDir, "the folder %s", why(err))
+	}
+	bundleInfo, err := os.Stat(bundle)
+	if err != nil || !bundleInfo.IsDir() {
+		return Place{}, refuse(ErrKeyDir, "the bundle folder cannot be looked at")
+	}
+	inside, err := within(os.Stat, dir, bundleInfo)
+	if err != nil {
+		return Place{}, refuse(ErrKeyDir, "the folder cannot be compared with the bundle folder")
+	}
+	inRepo, err := inRepository(os.Stat, dir, bundle)
+	if err != nil {
+		return Place{}, refuse(ErrKeyDir, "the folder cannot be compared with the repository of the bundle")
+	}
+	return Place{InBundle: inside, InRepository: inRepo}, nil
+}
+
 // CheckStat is [Check] with the stat function, and returns the resolved key directory that was
 // checked. Production code passes os.Stat; another function is for tests only, because a stat
 // that lies skips every rule. A store opens the resolved path that CheckStat returns, never its

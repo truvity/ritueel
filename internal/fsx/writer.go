@@ -576,6 +576,10 @@ func CheckName(name string) error {
 	return nil
 }
 
+// HasTempPrefix reports whether name starts with [TempPrefix], compared without case: the one test of what a temporary name is, which the readers of a bundle (the
+// history, the state of a key, close) all use, so that none of them can disagree with another. Only the ASCII letters fold.
+func HasTempPrefix(name string) bool { return hasTempPrefix(name) }
+
 // hasTempPrefix reports whether name starts with [TempPrefix], compared without case. exFAT
 // compares names without case, so a final name ".RT-abcdefghijk" would meet a live temporary
 // name. Folding the ASCII letters is enough: a name holds nothing else, and the prefix is ASCII.

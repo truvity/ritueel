@@ -32,12 +32,29 @@ var (
 	// tells a wrong passphrase from a damaged file only where it can: a file whose stanza was
 	// changed also says this.
 	ErrWrongPassphrase = errors.New("software: the key file did not open with this passphrase")
+	// ErrOpenBeforeChosen marks an opening that a session built with [ZeroIsChosen] was asked for before any
+	// passphrase was chosen: the mode is for a ceremony that writes its files first, and an opening that comes first
+	// would have a person "choose" a passphrase for a file that was written earlier under another.
+	ErrOpenBeforeChosen = errors.New("software: an opening was asked before a passphrase was chosen")
 	// ErrNotBuilt marks a way to open a key file that is not built: the passkey way and the
 	// recovery key (not written before the proof on a card), a backend that is not `file`. This
 	// package has no Mode for them and never returns it itself; a caller that has neither a test
 	// root nor a source of passphrases returns it.
 	ErrNotBuilt = errors.New("software: this way to open a key file is not built")
 )
+
+// ErrOtherKey marks a key file that opened and holds another key than the one that was expected (its fingerprint, creation
+// time or public part differ). An error that wraps it also wraps [ErrKeyFile], with the same text as before, so its [Code] is
+// key-file.
+var ErrOtherKey = errors.New("software: the key file holds another key than the one expected")
+
+// otherKey is the error of a key file of another key: it reads as an [ErrKeyFile], with that error's text, and is an
+// [ErrOtherKey] too.
+type otherKey struct{}
+
+func (otherKey) Error() string { return ErrKeyFile.Error() }
+
+func (otherKey) Is(target error) bool { return target == ErrKeyFile || target == ErrOtherKey }
 
 // codes is the one table of the reason codes. The words are proposed: a script reads them.
 var codes = []struct {

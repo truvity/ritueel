@@ -134,33 +134,43 @@ func (d *Dir) begin() error {
 // name are not a use. The first `apply`
 // refuses a used key directory.
 func (d *Dir) Used() (bool, error) {
+	folder, files, err := d.UsedKinds()
+	return folder || files, err
+}
+
+// UsedKinds is [Dir.Used] with what the use is: folder is true when the name [TestOnlyFolder] stands in the key directory and is not an empty folder
+// that is fit, or stands in any other form; files is true when a removal authorisation or a key file of the naming that earlier versions used (which
+// the files of an adoption have, a key file and a revocation file) stands in it. Both can be true. The caller that must say what it found says it from
+// these two.
+func (d *Dir) UsedKinds() (folder, files bool, err error) {
 	if d == nil {
-		return false, refuse(ErrParams, "the key directory was not made by Open")
+		return false, false, refuse(ErrParams, "the key directory was not made by Open")
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.begin(); err != nil {
-		return false, err
+		return false, false, err
 	}
 	ents, err := fsx.ReadDir(d.w.FS, ".")
 	if err != nil {
-		return false, refuse(ErrKeyDir, "the key directory could not be listed")
+		return false, false, refuse(ErrKeyDir, "the key directory could not be listed")
 	}
 	for _, e := range ents {
 		name := e.Name()
 		switch {
 		case name == TestOnlyFolder:
 			if !fitEmptyFolder(filepath.Join(d.path, name)) {
-				return true, nil
+				folder = true
 			}
-		case strings.EqualFold(name, TestOnlyFolder), usedName(name):
-			// Any entry of such a name is a use, whatever its type: a link or a folder is not a file that
-			// can be written over, and a name that differs only in case is the same name on a file system
-			// that folds case.
-			return true, nil
+		case strings.EqualFold(name, TestOnlyFolder):
+			// a name that differs only in case is the same name on a file system that folds case, and a link or a folder is not a file that can be
+			// written over
+			folder = true
+		case usedName(name):
+			files = true
 		}
 	}
-	return false, nil
+	return folder, files, nil
 }
 
 // fitEmptyFolder reports whether path is a real folder, empty, owned by this user, with exactly the mode

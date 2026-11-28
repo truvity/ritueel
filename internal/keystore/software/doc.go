@@ -1,11 +1,11 @@
 // Package software is ritueel's own software key store, the `file` backend: key files with plain
-// or passphrase-encrypted content. No ceremony calls it any more. A test root's keys are made and
-// used through the key port of atom (record 0012, rules 1 and 2; internal/keystore/port and
-// internal/keystore/atoomsoftware), and the key directory is judged by internal/keydir. What still
-// uses this package is the in-memory key ([Generate], [Key]) that tests of internal/trustset,
-// internal/openpgp and internal/ceremony sign with, and what the exception of record 0012, rule 4,
-// keeps for a person's own key: the encrypted key file, whose home this package is until that work
-// moves it. It is not to be wired into a new caller; the rest of it is removed when the records
+// or passphrase-encrypted content. A test root's keys are made and used through the key port of
+// atom (record 0012, rules 1 and 2; internal/keystore/port and internal/keystore/atoomsoftware),
+// and the key directory is judged by internal/keydir. What uses this package today is the run of
+// an adoption in internal/ceremony, which keeps a person's own key and its revocations in the
+// passphrase mode (the exception of record 0012, rule 4: the encrypted key file, whose home this
+// package is until that work moves it), and the in-memory key ([Generate], [Key]) that tests of
+// internal/trustset, internal/openpgp and internal/ceremony sign with. It is not to be wired into a new caller; the rest of it is removed when the records
 // that describe it are rewritten.
 //
 // What follows describes the package as built.
@@ -93,7 +93,8 @@
 // passphrase, so a save of a passphrase file runs scrypt twice.
 //
 // A [Purpose] has a [Role]. The zero value, [KeyFile], is the passphrase of a key file that a call
-// opens, and [Choose] the new passphrase of one that it writes; both are held to [CheckPassphrase].
+// opens (only an existing file), and [Choose] the new passphrase of one that it writes (every write
+// of a new encrypted file); both are held to [CheckPassphrase].
 // [Import] is the passphrase of a file that an OpenPGP program exported: it was chosen under that
 // program's rules, so it is held only to [CheckPassphraseFor] (not empty, at most
 // [openpgp.MaxForeignPassphraseBytes]), and [ReaderSource] reads a line of that length for it.

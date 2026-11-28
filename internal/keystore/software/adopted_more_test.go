@@ -176,6 +176,9 @@ func TestAKeyFileOfAnotherKeyOfTheSameAlgorithmIsToldFromTheKeyExpected(t *testi
 				t.Fatalf("a key is returned for the key of the file against the expectation of another")
 			}
 			wantRefusal(t, err, ErrKeyFile, "key-file", append(adSecretWords(s.pkt), other.Primary.Fingerprint, s.fk.Primary.Fingerprint)...)
+			if !errors.Is(err, ErrOtherKey) {
+				t.Errorf("a key file of another key is not an ErrOtherKey: %v", err)
+			}
 			for _, w := range []string{"the fingerprint", "the public part"} {
 				if !strings.Contains(err.Error(), w) {
 					t.Errorf("the text does not say %q: %v", w, err)

@@ -33,6 +33,73 @@ func ReadFile(fsys FS, path string) ([]byte, error) {
 	return data, nil
 }
 
+// ReadFileMax is [ReadFile] with a limit of its own, which is at most [MaxReadSize]: on the real file system a file longer than
+// limit is refused from the size of the open file, before any byte of it is read, and the read takes at most one byte more than
+// limit, so a file that grows meanwhile is refused too. The error wraps [ErrTooLarge]. A folder of another kind of FS reads the
+// file whole, as [ReadFile] does, and then refuses one that is longer than limit.
+func ReadFileMax(fsys FS, path string, limit int64) ([]byte, error) {
+	if fsys == nil {
+		return nil, ErrNoRoot
+	}
+	elems, err := parsePath(path, false)
+	if err != nil {
+		return nil, err
+	}
+	dir, name := elems[:len(elems)-1], elems[len(elems)-1]
+	d, upto, err := openFolder(fsys, dir)
+	if err != nil {
+		return nil, &Error{Step: StepOpenDir, Path: upto, Err: err}
+	}
+	defer d.release()
+	var data []byte
+	if lim, ok := d.fs.(interface {
+		ReadFileMax(name string, limit int64) ([]byte, error)
+	}); ok {
+		data, err = lim.ReadFileMax(name, limit)
+	} else if data, err = d.fs.ReadFile(name); err == nil && int64(len(data)) > limit {
+		clear(data)
+		data, err = nil, fmt.Errorf("%w: more than %d bytes", ErrTooLarge, limit)
+	}
+	if err != nil {
+		return nil, &Error{Step: StepRead, Path: path, Err: err}
+	}
+	return data, nil
+}
+
+// ReadFileOnce is [ReadFile] for a file that may hold a secret. It takes the size from the open file's own
+// status and refuses a file longer than [MaxReadSize] before it allocates; it allocates once, reads exactly
+// that many bytes into the one buffer, refuses a file that is longer or shorter when the read ends (it grew or
+// shrank meanwhile), and clears the one buffer on every error, so that no copy of the content is left behind
+// that the caller cannot reach. The caller clears the buffer when it has no more use for it. The rules for the
+// path and the errors are those of [ReadFile]. A folder that is not a folder of the real file system gives an
+// error that wraps [ErrInvalid]: no fallback copies the content through a growing buffer.
+func ReadFileOnce(fsys FS, path string) ([]byte, error) {
+	if fsys == nil {
+		return nil, ErrNoRoot
+	}
+	elems, err := parsePath(path, false)
+	if err != nil {
+		return nil, err
+	}
+	dir, name := elems[:len(elems)-1], elems[len(elems)-1]
+	d, upto, err := openFolder(fsys, dir)
+	if err != nil {
+		return nil, &Error{Step: StepOpenDir, Path: upto, Err: err}
+	}
+	defer d.release()
+	once, ok := d.fs.(interface {
+		ReadFileOnce(name string) ([]byte, error)
+	})
+	if !ok {
+		return nil, &Error{Step: StepRead, Path: path, Err: fmt.Errorf("%w: this folder cannot read a file once", ErrInvalid)}
+	}
+	data, err := once.ReadFileOnce(name)
+	if err != nil {
+		return nil, &Error{Step: StepRead, Path: path, Err: err}
+	}
+	return data, nil
+}
+
 // ReadDir lists the folder at path, which is relative to the root of fsys and walked as
 // [ReadFile] walks; the path "." is the root itself. The list holds every name in the folder,
 // the temporary names that a stop left too. The caller that reads a bundle skips every name
