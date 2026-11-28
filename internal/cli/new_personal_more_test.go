@@ -293,6 +293,83 @@ func pqBundle(t *testing.T, s pqState) string {
 	return dir
 }
 
+func TestApplyOnTheStarterOfAPersonWritesNothingInEveryState(t *testing.T) {
+	const real = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+	states := []pqState{
+		{"the starter as new made it", "", false, "replace the example person with your name and address", "ritueel.yaml"},
+		{"a fingerprint of the key, the example person", real, false, "replace the example person with your name and address", "ritueel.yaml"},
+		{"the person, the placeholder", "", true, "replace the placeholder with the fingerprint of your key", "want/roots/openpgp.yaml"},
+		{"the person, the fingerprint of the examples", wanted.ExampleFingerprint, true, "the fingerprint of the examples", "want/roots/openpgp.yaml"},
+		{"the person, the fingerprint of the examples in upper case", strings.ToUpper(wanted.ExampleFingerprint), true, "the fingerprint of the examples", "want/roots/openpgp.yaml"},
+		{"the person and a fingerprint of the key", real, true, "", ""},
+	}
+	for _, s := range states {
+		for _, form := range []string{"plan-only", "plan-only json", "apply", "apply json"} {
+			t.Run(s.name+" "+form, func(t *testing.T) {
+				dir := pqBundle(t, s)
+				keys := apKeys(t)
+				base := []string{"--dir", dir}
+				if strings.HasSuffix(form, "json") {
+					base = append(base, "--output", "json")
+				}
+				args := append(append([]string{}, base...), "apply")
+				if strings.HasPrefix(form, "plan-only") {
+					args = append(args, "--plan-only")
+				} else {
+					args = append(args, "--key-dir", keys)
+				}
+				parent := filepath.Dir(dir)
+				before, keysBefore, parentBefore := crqSnapshot(t, dir), crqSnapshot(t, keys), crqSnapshot(t, parent)
+				r := apRun(t, apClock, args...)
+				// A bundle that passes its wanted files is a usage error for the plan (the key file is
+				// asked for) and for the run (the key file is asked for again).
+				code, outcome, number, words := ExitFailure, "failed", "1", s.words
+				if s.path == "" {
+					code, outcome, number, words = ExitUsage, "usage", "2", personalNeedsImport
+					if !strings.HasPrefix(form, "plan-only") {
+						words = personalNeedsImportToRun
+					}
+				}
+				text := r.stderr
+				if strings.HasSuffix(form, "json") {
+					obj := apObject(t, r.stdout)
+					msg, _ := obj["error"].(string)
+					if obj["outcome"] != outcome || obj["exit_code"] != jsonNumber(number) || msg == "" {
+						t.Errorf("the object: %v", obj)
+					}
+					text = msg
+				} else if r.stdout != "" {
+					t.Errorf("standard output: %q", r.stdout)
+				}
+				if r.code != code || !strings.Contains(text, words) || !printableASCII(text) {
+					t.Errorf("(%d, %q, %q)", int(r.code), r.stdout, r.stderr)
+				}
+				if s.path != "" && !strings.Contains(text, s.path+":") {
+					t.Errorf("the text does not name %s: %q", s.path, text)
+				}
+				if s.path == "" {
+					if strings.Contains(text, "nothing to apply") || (code == ExitFailure && !strings.Contains(text, "this version does not build that yet")) {
+						t.Errorf("the text of the refusal: %q", text)
+					}
+				} else if !strings.Contains(text, "nothing was written") {
+					t.Errorf("the refusal does not say that nothing was written: %q", text)
+				}
+				crqSame(t, "apply (the bundle)", before, crqSnapshot(t, dir))
+				crqSame(t, "apply (the parent)", parentBefore, crqSnapshot(t, parent))
+				crqSame(t, "apply (the keys)", keysBefore, crqSnapshot(t, keys))
+				if got := entriesOf(t, keys); len(got) != 0 {
+					t.Errorf("an entry in the key directory: %v", got)
+				}
+				for _, p := range []string{"history", "roots", "sealed", "seen", "requests"} {
+					if _, err := os.Lstat(filepath.Join(dir, p)); err == nil {
+						t.Errorf("apply made %s/", p)
+					}
+				}
+			})
+		}
+	}
+}
+
 // A personal bundle that passes its wanted files asks for the key file, for whatever clock: the clock only decides
 // whether the keys pass, and a clock that is no clock is refused before anything is read as a key.
 func TestApplyOnAPersonalBundleWithTheClockAtTheEdgesOfTheKey(t *testing.T) {

@@ -5,6 +5,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,8 @@ import (
 const (
 	personalFingerprint = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
 	personalNeedsImport = "this bundle adopts a key: apply --plan-only needs --import FILE"
+	// A run of a bundle that adopts a key asks for the exported file again.
+	personalNeedsImportToRun = "this plan adopts a key: apply needs --import FILE"
 )
 
 func TestNewMakesTheStarterBundleOfAPerson(t *testing.T) {
@@ -121,6 +124,29 @@ func TestApplyRefusesTheStarterWhileTheExamplePersonStands(t *testing.T) {
 		t.Errorf("(%d, %q, %q)", int(r.code), r.stdout, r.stderr)
 	}
 	crqSame(t, "apply", before, apSnapshot(t, dir))
+}
+
+func TestApplyOnAPersonalBundleAsksForTheKeyToPlanAndToRun(t *testing.T) {
+	for _, args := range [][]string{{"--plan-only"}, {"--plan-only", "--output", "json"}, {"--key-dir", "KEYS"}} {
+		dir := personalBundle(t, personalFingerprint)
+		before := apSnapshot(t, dir)
+		keys := apKeys(t)
+		for i := range args {
+			if args[i] == "KEYS" {
+				args[i] = keys
+			}
+		}
+		r := apRun(t, apClock, append([]string{"--dir", dir, "apply"}, args...)...)
+		json := slices.Contains(args, "json")
+		words := personalNeedsImport
+		if slices.Contains(args, "--key-dir") {
+			words = personalNeedsImportToRun
+		}
+		if r.code != ExitUsage || (r.stdout != "") != json || !strings.Contains(r.stderr+r.stdout, words) {
+			t.Errorf("%v: (%d, %q, %q)", args, int(r.code), r.stdout, r.stderr)
+		}
+		crqSame(t, "apply", before, apSnapshot(t, dir))
+	}
 }
 
 func TestApplyRefusesTheStarterWhileThePlaceholderStands(t *testing.T) {

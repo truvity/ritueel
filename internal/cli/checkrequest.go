@@ -92,6 +92,9 @@ func runCheckRequest(ctx context.Context, c *Call) (*Result, error) {
 	checker, d, err := b.Checker(name, c.Env.Now, evidenceVerifiers(c, b))
 	if err != nil {
 		switch {
+		case errors.Is(err, bundle.ErrPersonalSet):
+			// A request is judged against the root list of a company bundle; the trust set of a personal bundle has none.
+			return nil, fmt.Errorf("request %s is not judged: %w", stem, err)
 		case needsPrimaries(err):
 			// No request has been read yet, so the fault is the delegation: it is of the type openpgp-subkey,
 			// and the newest root list pins no primary for it. The request may be of any type.
