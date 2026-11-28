@@ -5,7 +5,7 @@ sidebar:
   order: 12
 ---
 
-*Built as library code only. The revocation signature and the binding of a subkey are built by the package `internal/openpgp`, and no command writes them yet. This is the page that [record 0007](../decisions/0007-changing-and-losing-a-root.md) leaves for the format and the commands; the code is [issue #69](https://github.com/truvity/ritueel/issues/69), in M2, with the roots of [issue #48](https://github.com/truvity/ritueel/issues/48). The ideas are taught in [Revoke](/learn/revoke/).*
+*Partly built. The package `internal/openpgp` builds the revocation signature and the binding of a subkey, and the first `apply` of an x509 test root writes the removal authorisation into the key directory. Not built: `--revocation-dir` and the key stores that need it, signing a revocation later, `check material` and `revoke`. This is the page that [record 0007](../decisions/0007-changing-and-losing-a-root.md) leaves for the format and the commands; the code is [issue #69](https://github.com/truvity/ritueel/issues/69), in M2, with the roots of [issue #48](https://github.com/truvity/ritueel/issues/48). The ideas are taught in [Revoke](/learn/revoke/).*
 
 A revocation made after a primary key is lost cannot be made at all. So ritueel makes the revocation signatures when the key is born, for every OpenPGP primary key it creates: the primary of each root key, and a person's own primary when personal OpenPGP is built (M3, [issue #18](https://github.com/truvity/ritueel/issues/18)). For the same reason every root key also makes its **removal authorisation** at birth, which lets it leave the set of root keys without signing ([below](/reference/revocation-material/#the-removal-authorisation)).
 
@@ -35,7 +35,7 @@ There is no designated revoker ([record 0007](../decisions/0007-changing-and-los
 | `piv`, `aws-kms`, and the `software` backends `onepassword` and `keyring` | The directory named by `--revocation-dir DIR`, required by every command that makes one. | One file for each reason, `<fingerprint>.<reason>.asc`: the signature packet, ASCII-armoured (RFC 9580, section 6.2), so it can be printed. Mode `0600`. |
 | `software`, backend `file` | The key directory, with the key files ([the bundle](/reference/bundle/#the-software-roots-key-files)). | `<label>.revocation.<reason>.pgp.age`, encrypted like the key files; a test root writes `<label>.revocation.<reason>.asc`. |
 
-ritueel refuses, with the code `revocation-dir`, a directory that:
+Not built: the first row, and these refusals; no command takes `--revocation-dir` yet. ritueel will refuse, with the code `revocation-dir`, a directory that:
 
 - is inside the bundle (`--dir`), or inside the work tree of the repository that holds it;
 - does not exist, or cannot be written;
@@ -55,7 +55,7 @@ It is revocation material, and is handled like a revocation signature:
 
 | Key store of the root key | Where | Form |
 |---|---|---|
-| `piv`, `aws-kms`, and the `software` backends `onepassword` and `keyring` | `--revocation-dir DIR`, with the revocation signatures. | `<x509_spki_sha256>.removal.jws`, the compact JWS as text. Mode `0600`. |
+| `piv`, `aws-kms`, and the `software` backends `onepassword` and `keyring` | `--revocation-dir DIR` (not built), with the revocation signatures. | `<x509_spki_sha256>.removal.jws`, the compact JWS as text. Mode `0600`. |
 | `software`, backend `file` | The key directory. | `<label>.removal.jws.age`, encrypted like the key files; a test root writes `<label>.removal.jws`. |
 
 The same refusals apply (`revocation-dir`, `revocation-exists`), it is never printed, and the holder stores it apart from the cards with the revocation signatures. The bundle keeps its digest, the SHA-256 of the JWS text, in `root.json` as `removal_sha256`, and the ceremony record lists it in `revocations` as `{ "label", "reason": "root-removal", "sha256" }`. Its signature is one of the plan's, of kind `root-removal`, and on a card it takes a touch.
@@ -63,6 +63,8 @@ The same refusals apply (`revocation-dir`, `revocation-exists`), it is never pri
 `revoke` attaches it to the list that removes the root key whenever it is stored, also when that root key can sign the list ([root transitions](/reference/transitions/#revoking-a-root-key)). Anyone who holds it and the other root keys can remove that root key from the set, and it is public once that list is published, so it is kept with the same care as the revocation signatures until then.
 
 ## Making one later, and checking one
+
+Not built: no command takes `--revocation-dir`, and `check material` does not exist.
 
 | Command | Does | Needs a person |
 |---|---|---|

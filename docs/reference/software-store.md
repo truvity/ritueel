@@ -24,7 +24,7 @@ It is chosen when a root key is made, by the `apply` that makes it: `ritueel app
 | `backend` | `file`, `onepassword` or `keyring`. |
 | `key_ref` | For `onepassword`: `{ "vault", "item" }`, a vault name and an item id. For `keyring`: `{ "service", "user" }`. Absent for `file`, whose files are in `--key-dir` ([the bundle](/reference/bundle/#the-software-roots-key-files)). |
 
-Windows has no consumer, so no backend is built for it; the release builds are for Linux and macOS ([tools](/contributing/tools/#how-a-consumer-gets-ritueel)).
+Windows has no consumer, so no backend is built for it; the release builds are for Linux ([tools](/contributing/tools/#how-a-consumer-gets-ritueel)).
 
 ## Opening a key file
 

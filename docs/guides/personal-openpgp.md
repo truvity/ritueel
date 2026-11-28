@@ -45,7 +45,7 @@ Adding a new user ID and retiring the old one is a ceremony, not a new key: the 
 
 - `gpg --list-keys` shows the primary key with the subkey, and `gpg --card-status` shows the subkey on the card.
 - Unplug the card and signing fails.
-- `ritueel check material FILE` accepts each of the two stored files, and `ritueel check restore` passes.
+- `ritueel check restore` passes.
 
 ## When something goes wrong
 
