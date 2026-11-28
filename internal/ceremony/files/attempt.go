@@ -60,11 +60,14 @@ type Plan struct {
 	LastRecordSHA256 string         `json:"last_record_sha256,omitempty"`
 	Root             *PlanRoot      `json:"root,omitempty"`
 	RootReason       string         `json:"root_reason,omitempty"`
-	Requests         []any          `json:"requests,omitempty"`
-	Signatures       []any          `json:"signatures,omitempty"`
-	Births           []any          `json:"births,omitempty"`
-	Touches          int64          `json:"touches,omitempty"`
-	BaseSequence     int64          `json:"base_sequence,omitempty"`
+	// Adoption is the member of the plan of an adoption (the change adopt), read as it is and not looked into
+	// here: the engine's reader of a plan holds it to its shape.
+	Adoption     strictjson.Raw `json:"adoption,omitempty"`
+	Requests     []any          `json:"requests,omitempty"`
+	Signatures   []any          `json:"signatures,omitempty"`
+	Births       []any          `json:"births,omitempty"`
+	Touches      int64          `json:"touches,omitempty"`
+	BaseSequence int64          `json:"base_sequence,omitempty"`
 	// TrustSequence is a pointer so that a missing member is told from a zero.
 	TrustSequence *int64 `json:"trust_sequence"`
 }

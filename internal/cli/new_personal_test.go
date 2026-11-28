@@ -5,7 +5,6 @@ package cli
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,11 +13,12 @@ import (
 )
 
 // "new --template personal DIR" and what apply says about the bundle it made: the placeholder fingerprint is
-// refused by name, and a bundle whose wanted files pass is refused as not built, with nothing written.
+// refused by name, and a bundle whose wanted files pass adopts its key: apply --plan-only asks for the exported key
+// file (--import), and so does the run, with nothing written when it is not given.
 
 const (
 	personalFingerprint = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
-	personalRefusal     = "a personal bundle (kind: personal in ritueel.yaml) passed the check of its wanted files; adoption and subkeys are built by later parts, so apply makes no plan and makes no key; nothing was written"
+	personalNeedsImport = "this bundle adopts a key: apply --plan-only needs --import FILE"
 )
 
 func TestNewMakesTheStarterBundleOfAPerson(t *testing.T) {
@@ -123,25 +123,6 @@ func TestApplyRefusesTheStarterWhileTheExamplePersonStands(t *testing.T) {
 	crqSame(t, "apply", before, apSnapshot(t, dir))
 }
 
-func TestApplyRefusesAPersonalBundleAsNotBuiltAndWritesNothing(t *testing.T) {
-	for _, args := range [][]string{{"--plan-only"}, {"--plan-only", "--output", "json"}, {"--key-dir", "KEYS"}} {
-		dir := personalBundle(t, personalFingerprint)
-		before := apSnapshot(t, dir)
-		keys := apKeys(t)
-		for i := range args {
-			if args[i] == "KEYS" {
-				args[i] = keys
-			}
-		}
-		r := apRun(t, apClock, append([]string{"--dir", dir, "apply"}, args...)...)
-		json := slices.Contains(args, "json")
-		if r.code != ExitFailure || (r.stdout != "") != json || !strings.Contains(r.stderr+r.stdout, personalRefusal) || (!json && !strings.HasPrefix(r.stderr, "ritueel: this version does not build that yet: ")) {
-			t.Errorf("%v: (%d, %q, %q)", args, int(r.code), r.stdout, r.stderr)
-		}
-		crqSame(t, "apply", before, apSnapshot(t, dir))
-	}
-}
-
 func TestApplyRefusesTheStarterWhileThePlaceholderStands(t *testing.T) {
 	dir := personalBundle(t, wanted.PlaceholderFingerprint)
 	before := apSnapshot(t, dir)
@@ -158,14 +139,15 @@ func TestApplyJudgesTheKeyOfAPersonAgainstTheClockOfTheCommand(t *testing.T) {
 	for name, tc := range map[string]struct {
 		now   time.Time
 		words string
+		code  ExitCode
 	}{
-		"the day the key expires": {time.Date(2028, 11, 20, 0, 0, 0, 0, time.UTC), "not after now"},
-		"after it":                {time.Date(2029, 1, 1, 0, 0, 0, 0, time.UTC), "not after now"},
-		"the day before":          {time.Date(2028, 11, 19, 23, 59, 0, 0, time.UTC), personalRefusal},
+		"the day the key expires": {time.Date(2028, 11, 20, 0, 0, 0, 0, time.UTC), "not after now", ExitFailure},
+		"after it":                {time.Date(2029, 1, 1, 0, 0, 0, 0, time.UTC), "not after now", ExitFailure},
+		"the day before":          {time.Date(2028, 11, 19, 23, 59, 0, 0, time.UTC), personalNeedsImport, ExitUsage},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := apPlanOnly(t, tc.now, dir)
-			if r.code != ExitFailure || !strings.Contains(r.stderr, tc.words) {
+			if r.code != tc.code || !strings.Contains(r.stderr, tc.words) {
 				t.Errorf("(%d, %q)", int(r.code), r.stderr)
 			}
 		})

@@ -121,6 +121,11 @@ type PlanOut struct {
 	Births []PlanBirth
 	// Signatures are the signatures of the ceremony, in the order of n.
 	Signatures []PlanSignature
+	// Adoption is the member adoption of the plan of an adoption, and AdoptSignatures its signatures, in the
+	// order of n; both are empty for the plan of the first apply of a test root, which has Births and
+	// Signatures instead (see [MakeAdoptionPlan]).
+	Adoption        *Adoption
+	AdoptSignatures []AdoptSignature
 }
 
 // MakePlan builds the plan of a Found for the first apply: it reads the clock once, asks the program
@@ -252,7 +257,9 @@ func checkFound(f *Found) ([]string, error) {
 // pki.NewSerial, a not_after that is not 36 calendar months after not_before, a signature that is not
 // derived or that has a tbs_sha256 or a key, a name of the ceremony that is not its time and the
 // command, and a file that is not canonical are errors. An error returns no PlanOut. The bytes are
-// copied.
+// copied. A plan that has the member adoption is the plan of an adoption (see [MakeAdoptionPlan]): it is read by
+// the same steps with the typed value and the rules of its own, and a plan of either kind that has a member of the
+// other is refused.
 func ReadPlanOut(b []byte) (*PlanOut, error) {
 	if len(b) == 0 || len(b) > strictjson.DefaultMaxBytes {
 		return nil, fmt.Errorf("the plan is empty or longer than %d bytes", strictjson.DefaultMaxBytes)
@@ -266,17 +273,17 @@ func ReadPlanOut(b []byte) (*PlanOut, error) {
 	if err != nil || !ok {
 		return nil, errors.New("the plan is not in the canonical form of RFC 8785")
 	}
-	var doc planDoc
-	if err := strictjson.Unmarshal(own, &doc, strictjson.Options{MaxBytes: strictjson.DefaultMaxBytes}); err != nil {
-		return nil, fmt.Errorf("the plan has a member that this version does not make, or a member of the wrong form: %w", err)
+	var out *PlanOut
+	var again []byte
+	switch {
+	case len(fp.Adoption) > 0:
+		// The member adoption is the plan of an adoption, which has its own members and its own rules.
+		out, again, err = readAdoptionDoc(own)
+	default:
+		out, again, err = readFirstApplyDoc(own)
 	}
-	out, err := doc.check()
 	if err != nil {
 		return nil, err
-	}
-	again, err := canonjson.Marshal(&doc)
-	if err != nil {
-		return nil, fmt.Errorf("the plan cannot be written again: %w", err)
 	}
 	if !bytes.Equal(again, own) {
 		return nil, errors.New("the plan is not the plan that this version writes for what it holds")
@@ -287,6 +294,24 @@ func ReadPlanOut(b []byte) (*PlanOut, error) {
 	out.SHA256 = sum
 	out.Prefix = sum[:8]
 	return out, nil
+}
+
+// readFirstApplyDoc is the strict reading of the plan of the first apply of a test root into the typed value,
+// with the rules of its shape, and the value written again.
+func readFirstApplyDoc(own []byte) (*PlanOut, []byte, error) {
+	var doc planDoc
+	if err := strictjson.Unmarshal(own, &doc, strictjson.Options{MaxBytes: strictjson.DefaultMaxBytes}); err != nil {
+		return nil, nil, fmt.Errorf("the plan has a member that this version does not make, or a member of the wrong form: %w", err)
+	}
+	out, err := doc.check()
+	if err != nil {
+		return nil, nil, err
+	}
+	again, err := canonjson.Marshal(&doc)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the plan cannot be written again: %w", err)
+	}
+	return out, again, nil
 }
 
 // check judges the typed plan against the shape of the first apply and returns the PlanOut without the

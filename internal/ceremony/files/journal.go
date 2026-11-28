@@ -37,6 +37,9 @@ const (
 	KindPrimarySelfSignature = "primary-self-signature"
 	// KindPrimaryRevocation is a revocation signature of an OpenPGP primary.
 	KindPrimaryRevocation = "primary-revocation"
+	// KindUserIDRevocation is the revocation of a user ID of an OpenPGP primary, which an adoption makes for
+	// each user ID that the person retires (record 0008, rule 16).
+	KindUserIDRevocation = "user-id-revocation"
 	// KindRootRemoval is the removal authorisation of a root key.
 	KindRootRemoval = "root-removal"
 	// KindCrossCertificate is the certificate that one root key gives another.
@@ -53,7 +56,7 @@ const (
 
 var signatureKinds = []string{
 	KindIntermediateCertificate, KindSubkeyBinding, KindRootCertificate, KindPrimarySelfSignature,
-	KindPrimaryRevocation, KindRootRemoval, KindCrossCertificate, KindOpenPGPVouch, KindRootList,
+	KindPrimaryRevocation, KindUserIDRevocation, KindRootRemoval, KindCrossCertificate, KindOpenPGPVouch, KindRootList,
 	KindCRL, KindSSHCAKeyList,
 }
 

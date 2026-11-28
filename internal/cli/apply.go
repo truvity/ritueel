@@ -20,6 +20,7 @@ const (
 	flagPlanOnly = "plan-only"
 	flagKeyDir   = "key-dir"
 	flagConfirm  = "confirm"
+	flagImport   = "import"
 )
 
 // historyDir is the folder of the ceremony folders in the bundle.
@@ -29,15 +30,16 @@ const historyDir = "history"
 // no plan (Proposed: no page says what apply does with nothing to apply).
 const nothingToApply = "nothing to apply\n"
 
-// applySpec is the word apply. This version makes the first apply of a software test root: apply
+// applySpec is the word apply. This version makes the first apply of a software test root, and plans the adoption of the key of a
+// person (--import FILE): apply
 // --plan-only finds what is wanted and not applied, writes the plan folder (plan.json and the exact
 // copies of the wanted files it used) and stops; apply runs the whole ceremony after the confirmation of
 // the person (the first eight characters of the plan digest, typed at a terminal) or of a script
 // (--confirm and the whole digest); apply PLAN runs a plan that --plan-only made.
 var applySpec = spec{
 	name:      "apply",
-	usage:     "make the plan of the first apply of a test root and stop, or run it (PLAN is a saved plan)",
-	argsUsage: "--plan-only [--key-dir DIR] | --key-dir DIR [--confirm DIGEST] [PLAN]",
+	usage:     "make the plan of the first apply of a test root, or of the adoption of a person's own key, and stop, or run it (PLAN is a saved plan)",
+	argsUsage: "--plan-only [--import FILE] [--key-dir DIR] | --key-dir DIR [--confirm DIGEST] [PLAN]",
 	flags:     applyFlags,
 	run:       runApply,
 }
@@ -46,6 +48,7 @@ func applyFlags() []ucli.Flag {
 	return []ucli.Flag{
 		&ucli.BoolFlag{Name: flagPlanOnly, Usage: "write the plan (history/CEREMONY/plan.json) and stop"},
 		&ucli.StringFlag{Name: flagKeyDir, Usage: "the folder `DIR` for the key files, outside the bundle and its work tree; it must exist and not have been used: no folder test-only-keys, no removal authorisation and no key file; a run needs it"},
+		&ucli.StringFlag{Name: flagImport, Usage: "the exported secret key `FILE` of the person's own OpenPGP key, for a personal bundle, in the plan and in the run: the plan reads its public facts only and asks for no passphrase; the run reads it again, asks for its passphrase if it is protected, keeps the key in a new encrypted key file, and never changes the file; its name and place are recorded nowhere"},
 		&ucli.StringFlag{Name: flagConfirm, Usage: "confirm the plan from a script: the whole plan `DIGEST`, 64 lower-case hexadecimal digits; without it the person types the first eight characters at a terminal"},
 	}
 }
@@ -60,7 +63,7 @@ func applyFlags() []ucli.Flag {
 func runApply(ctx context.Context, c *Call) (*Result, error) {
 	// A flag that is given twice is a usage error and nothing is read: the library keeps the last value,
 	// so the first would be dropped without a word (check request does the same for --delegation).
-	for _, name := range []string{flagConfirm, flagKeyDir, flagPlanOnly} {
+	for _, name := range []string{flagConfirm, flagImport, flagKeyDir, flagPlanOnly} {
 		if c.FlagCount(name) > 1 {
 			return nil, UsageError{Msg: "--" + name + " is given once"}
 		}
@@ -126,6 +129,12 @@ func runIn(ctx context.Context, c *Call, dir string, saved bool) (*Result, error
 		if in.Plan, err = ceremony.ReadSavedPlan(w.FS, c.Args[0]); err != nil {
 			return nil, applyError(err)
 		}
+		if in.Plan.Adopts() {
+			return nil, personalNotBuilt()
+		}
+		if c.FlagSet(flagImport) {
+			return nil, UsageError{Msg: importNotPersonal}
+		}
 	} else {
 		found, err := ceremony.Find(ctx, ceremony.FindInput{FS: w.FS, Now: c.Env.Now})
 		if err != nil {
@@ -133,6 +142,9 @@ func runIn(ctx context.Context, c *Call, dir string, saved bool) (*Result, error
 		}
 		if found.Adopts() {
 			return nil, personalNotBuilt()
+		}
+		if c.FlagSet(flagImport) {
+			return nil, UsageError{Msg: importNotPersonal}
 		}
 		if found.Nothing() {
 			return &Result{ExitCode: ExitOK, Text: nothingToApply}, nil
@@ -206,15 +218,21 @@ func planOnlyIn(ctx context.Context, c *Call, dir string) (*Result, error) {
 	if err != nil {
 		return nil, applyError(err)
 	}
-	if found.Adopts() {
-		return nil, personalNotBuilt()
-	}
-	if found.Nothing() {
+	switch {
+	case found.Adopts() && !c.FlagSet(flagImport):
+		return nil, UsageError{Msg: "this bundle adopts a key: apply --plan-only needs --import FILE, the secret key that your own OpenPGP program exported (the plan reads its public facts only and asks for no passphrase)"}
+	case !found.Adopts() && c.FlagSet(flagImport):
+		return nil, UsageError{Msg: importNotPersonal}
+	case found.Nothing():
 		return &Result{ExitCode: ExitOK, Text: nothingToApply}, nil
 	}
 	if c.FlagSet(flagKeyDir) {
 		// The key directory is judged against the path text of the bundle, not the opened folder; holding it to the folder by identity comes with the part that makes keys.
-		if err := ceremony.CheckKeyDir(c.FlagString(flagKeyDir), dir); err != nil {
+		check := ceremony.CheckKeyDir
+		if found.Adopts() {
+			check = ceremony.CheckAdoptionKeyDir
+		}
+		if err := check(c.FlagString(flagKeyDir), dir); err != nil {
 			return nil, applyError(err)
 		}
 	}
@@ -224,7 +242,14 @@ func planOnlyIn(ctx context.Context, c *Call, dir string) (*Result, error) {
 		stdout = io.Discard
 	}
 	console := ceremony.NewConsole(c.Env.Stderr, stdout)
-	plan, err := ceremony.MakePlan(found, ceremony.Env{Now: c.Env.Now, In: c.Env.Stdin, Out: console})
+	env := ceremony.Env{Now: c.Env.Now, In: c.Env.Stdin, Out: console}
+	var plan *ceremony.PlanOut
+	switch {
+	case found.Adopts():
+		plan, err = makeAdoptionPlan(found, c.FlagString(flagImport), dir, env)
+	default:
+		plan, err = ceremony.MakePlan(found, env)
+	}
 	if err != nil {
 		return nil, applyError(err)
 	}
@@ -250,6 +275,25 @@ func planOnlyIn(ctx context.Context, c *Call, dir string) (*Result, error) {
 		Ceremony: plan.Name,
 		Plan:     &PlanRef{Path: path, SHA256: plan.SHA256, Prefix: plan.Prefix},
 	}, nil
+}
+
+// importNotPersonal is the usage error of --import with a bundle that is not personal.
+const importNotPersonal = "--import is for a personal bundle, whose key is adopted: this bundle adopts no key"
+
+// makeAdoptionPlan reads the exported key file named by --import once, whole and at most the size that the reader
+// of a key takes, into one buffer, makes the plan of the adoption from its public facts and clears the bytes
+// again. The file must lie outside the bundle. It is not copied, not kept and not named in the plan or in any text.
+func makeAdoptionPlan(found *ceremony.Found, path, bundleDir string, env ceremony.Env) (*ceremony.PlanOut, error) {
+	data, err := ceremony.ReadExportFile(path, bundleDir)
+	if err != nil {
+		var refused *ceremony.RefusedError
+		if errors.As(err, &refused) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("--import: %w", err)
+	}
+	defer clear(data)
+	return ceremony.MakeAdoptionPlan(found, data, env)
 }
 
 // writePlan writes the plan folder with ceremony.Folder.WritePlan, the only writer of this command,

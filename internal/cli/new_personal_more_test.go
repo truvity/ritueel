@@ -260,8 +260,8 @@ type pqState struct {
 	name        string
 	fingerprint string // in the place of the placeholder; "" keeps it
 	person      bool   // true when the example person is replaced
-	words       string // what apply says; the wanted-file refusals and then the not-built refusal
-	path        string // the file that the refusal names; "" for the not-built refusal
+	words       string // what apply says; the wanted-file refusals, and for a bundle that passes, "" for what it says then
+	path        string // the file that the refusal names; "" for a bundle that passes: it asks for --import and refuses the run
 }
 
 func pqBundle(t *testing.T, s pqState) string {
@@ -293,92 +293,28 @@ func pqBundle(t *testing.T, s pqState) string {
 	return dir
 }
 
-func TestApplyOnTheStarterOfAPersonWritesNothingInEveryState(t *testing.T) {
-	const real = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
-	states := []pqState{
-		{"the starter as new made it", "", false, "replace the example person with your name and address", "ritueel.yaml"},
-		{"a fingerprint of the key, the example person", real, false, "replace the example person with your name and address", "ritueel.yaml"},
-		{"the person, the placeholder", "", true, "replace the placeholder with the fingerprint of your key", "want/roots/openpgp.yaml"},
-		{"the person, the fingerprint of the examples", wanted.ExampleFingerprint, true, "the fingerprint of the examples", "want/roots/openpgp.yaml"},
-		{"the person, the fingerprint of the examples in upper case", strings.ToUpper(wanted.ExampleFingerprint), true, "the fingerprint of the examples", "want/roots/openpgp.yaml"},
-		{"the person and a fingerprint of the key", real, true, "passed the check of its wanted files; adoption and subkeys are built by later parts", ""},
-	}
-	for _, s := range states {
-		for _, form := range []string{"plan-only", "plan-only json", "apply", "apply json"} {
-			t.Run(s.name+" "+form, func(t *testing.T) {
-				dir := pqBundle(t, s)
-				keys := apKeys(t)
-				base := []string{"--dir", dir}
-				if strings.HasSuffix(form, "json") {
-					base = append(base, "--output", "json")
-				}
-				args := append(append([]string{}, base...), "apply")
-				if strings.HasPrefix(form, "plan-only") {
-					args = append(args, "--plan-only")
-				} else {
-					args = append(args, "--key-dir", keys)
-				}
-				parent := filepath.Dir(dir)
-				before, keysBefore, parentBefore := crqSnapshot(t, dir), crqSnapshot(t, keys), crqSnapshot(t, parent)
-				r := apRun(t, apClock, args...)
-				text := r.stderr
-				if strings.HasSuffix(form, "json") {
-					obj := apObject(t, r.stdout)
-					msg, _ := obj["error"].(string)
-					if obj["outcome"] != "failed" || obj["exit_code"] != jsonNumber("1") || msg == "" {
-						t.Errorf("the object: %v", obj)
-					}
-					text = msg
-				} else if r.stdout != "" {
-					t.Errorf("standard output: %q", r.stdout)
-				}
-				if r.code != ExitFailure || !strings.Contains(text, s.words) || !printableASCII(text) {
-					t.Errorf("(%d, %q, %q)", int(r.code), r.stdout, r.stderr)
-				}
-				if s.path != "" && !strings.Contains(text, s.path+":") {
-					t.Errorf("the text does not name %s: %q", s.path, text)
-				}
-				if s.path == "" {
-					if !strings.Contains(text, "this version does not build that yet") || strings.Contains(text, "nothing to apply") {
-						t.Errorf("the text of the not-built refusal: %q", text)
-					}
-				} else if !strings.Contains(text, "nothing was written") {
-					t.Errorf("the refusal does not say that nothing was written: %q", text)
-				}
-				crqSame(t, "apply (the bundle)", before, crqSnapshot(t, dir))
-				crqSame(t, "apply (the parent)", parentBefore, crqSnapshot(t, parent))
-				crqSame(t, "apply (the keys)", keysBefore, crqSnapshot(t, keys))
-				if got := entriesOf(t, keys); len(got) != 0 {
-					t.Errorf("an entry in the key directory: %v", got)
-				}
-				for _, p := range []string{"history", "roots", "sealed", "seen", "requests"} {
-					if _, err := os.Lstat(filepath.Join(dir, p)); err == nil {
-						t.Errorf("apply made %s/", p)
-					}
-				}
-			})
-		}
-	}
-}
-
-// A personal bundle that passes its wanted files is "not built" for whatever clock: the clock only decides whether
-// the keys pass, and a clock that is no clock is refused before anything is read as a key.
+// A personal bundle that passes its wanted files asks for the key file, for whatever clock: the clock only decides
+// whether the keys pass, and a clock that is no clock is refused before anything is read as a key.
 func TestApplyOnAPersonalBundleWithTheClockAtTheEdgesOfTheKey(t *testing.T) {
 	dir := pqBundle(t, pqState{"", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", true, "", ""}) // the key ends on 2028-11-20
 	for name, tc := range map[string]struct {
 		now   time.Time
 		words string
 	}{
-		"a second before the last day":      {time.Date(2028, 11, 19, 23, 59, 59, 0, time.UTC), "passed the check of its wanted files"},
+		"a second before the last day":      {time.Date(2028, 11, 19, 23, 59, 59, 0, time.UTC), personalNeedsImport},
 		"at the start of the last day":      {time.Date(2028, 11, 20, 0, 0, 0, 0, time.UTC), "not after now"},
-		"the first day that is not too far": {time.Date(2025, 11, 20, 0, 0, 0, 0, time.UTC), "passed the check of its wanted files"},
+		"the first day that is not too far": {time.Date(2025, 11, 20, 0, 0, 0, 0, time.UTC), personalNeedsImport},
 		"a second before it":                {time.Date(2025, 11, 19, 23, 59, 59, 0, time.UTC), "more than 36 months from now"},
 		"the zero time":                     {time.Time{}, "no clock"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := crqSnapshot(t, dir)
 			r := apPlanOnly(t, tc.now, dir)
-			if r.code != ExitFailure || !strings.Contains(r.stderr, tc.words) {
+			code := ExitFailure
+			if tc.words == personalNeedsImport {
+				code = ExitUsage
+			}
+			if r.code != code || !strings.Contains(r.stderr, tc.words) {
 				t.Errorf("(%d, %q)", int(r.code), r.stderr)
 			}
 			crqSame(t, "apply", before, crqSnapshot(t, dir))

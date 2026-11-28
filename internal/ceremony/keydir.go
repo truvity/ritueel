@@ -25,6 +25,13 @@ const (
 // written.
 const keyDirUsedText = "the key directory already holds a folder " + keydir.TestOnlyFolder + " that is not empty or not fit, a removal authorisation, or a key file, and a key is never replaced; use an empty folder"
 
+// keyDirUsedAdoptionText is the text of the refusal of a used key directory for an adoption, which a key directory holds a key file and revocation files
+// of and never the folder test-only-keys of a bundle that is not personal; a folder of that name is said as the folder of another kind of ceremony.
+const (
+	keyDirUsedAdoptionFilesText  = "the key directory already holds a key file, a revocation file or a removal authorisation, and a key is never replaced; use an empty folder"
+	keyDirUsedAdoptionFolderText = "the key directory already holds the folder of the key store of another kind of ceremony, and a key is never replaced; use an empty folder"
+)
+
 // CheckKeyDir is every refusal about the key directory of a software root that needs no key: the
 // directory must exist and be a folder, must not be the bundle folder or inside it, must not be inside
 // the work tree of a repository that holds the bundle, and must not already hold a removal authorisation, a
@@ -48,6 +55,30 @@ func CheckKeyDir(keyDir, bundleDir string) error {
 	}
 	if used {
 		return &BackendError{Reasons: []string{ReasonKeyExists}, Msg: keyDirUsedText + "; nothing was written"}
+	}
+	return nil
+}
+
+// CheckAdoptionKeyDir is [CheckKeyDir] for the key directory of an adoption: the same refusals, and the same reason codes, and for a used directory the
+// words name what the directory of an adoption can hold (a key file, a revocation file or a removal authorisation), and not the folder
+// test-only-keys, which belongs to a bundle that is not personal.
+func CheckAdoptionKeyDir(keyDir, bundleDir string) error {
+	d, err := keydir.Open(keyDir, bundleDir)
+	if err != nil {
+		return keyDirError(err)
+	}
+	folder, files, err := d.UsedKinds()
+	if cerr := d.Close(); cerr != nil && err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return keyDirError(err)
+	}
+	switch {
+	case files:
+		return &BackendError{Reasons: []string{ReasonKeyExists}, Msg: keyDirUsedAdoptionFilesText + "; nothing was written"}
+	case folder:
+		return &BackendError{Reasons: []string{ReasonKeyExists}, Msg: keyDirUsedAdoptionFolderText + "; nothing was written"}
 	}
 	return nil
 }
