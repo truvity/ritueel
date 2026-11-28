@@ -1,0 +1,344 @@
+package personalstate
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
+	"strings"
+
+	"ritueel.id/ritueel/internal/ceremony/files"
+	"ritueel.id/ritueel/internal/fsx"
+	"ritueel.id/ritueel/internal/history"
+	"ritueel.id/ritueel/internal/personalset"
+)
+
+// MaxCompletedApplies is the most completed applies whose records [ReadFacts] reads. A history that holds more is its own case ([ErrTooManyApplies]) and not a
+// fault of a read: the person is not told a thing that was not looked at, and nothing is said to be damaged.
+const MaxCompletedApplies = 64
+
+// HistoryTooLongWords are the fixed words of a history that holds more completed ceremonies than this version reads: nothing is damaged, and nothing of the
+// key is shown.
+const HistoryTooLongWords = "the history of this bundle holds more completed ceremonies than this version reads"
+
+// ErrTooManyApplies is the cause of the fault of a history with more than [MaxCompletedApplies] completed applies.
+var ErrTooManyApplies = errors.New("the history holds more completed applies than this version reads")
+
+// Kind says what a record of the chain is, for the state of a personal bundle.
+type Kind uint8
+
+// The kinds of a record of the chain.
+const (
+	// KindOther is every record that is none of the three below: a completed apply of another change (a test root), a declined record, a
+	// completed apply whose list of changes cannot be read, or one that holds more than one change.
+	KindOther Kind = iota
+	// KindClose is a closing record: it settles an attempt and changes nothing else.
+	KindClose
+	// KindAdoption is a completed apply whose one change is adopt.
+	KindAdoption
+	// KindIdentity is a completed apply whose one change is identity: a change of the user IDs of the adopted key.
+	KindIdentity
+)
+
+// KindOf classifies a record that was read: a closing record, a completed apply with one change adopt, a completed apply with one change
+// identity, or anything else.
+func KindOf(rec *files.Record) Kind {
+	if rec.Command == files.CommandClose && rec.Outcome == files.OutcomeClosed {
+		return KindClose
+	}
+	if rec.Command != files.CommandApply || rec.Outcome != files.OutcomeCompleted {
+		return KindOther
+	}
+	changes, err := rec.Changes()
+	if err != nil || len(changes) != 1 {
+		return KindOther
+	}
+	switch changes[0].Change {
+	case files.ChangeAdopt:
+		return KindAdoption
+	case files.ChangeIdentity:
+		return KindIdentity
+	}
+	return KindOther
+}
+
+// Completed is a record of a completed apply.
+type Completed struct {
+	// Folder is the ceremony folder of the record, and SHA256 its digest.
+	Folder, SHA256 string
+	Kind           Kind
+	// TrustSequence is the trust sequence that the record names, 0 when it names none.
+	TrustSequence int64
+}
+
+// Facts are what the history of a bundle says of the ceremonies of a personal bundle, worked out from the one [history.Inspection] and the
+// records of its chain. They are the whole of what the next apply needs of the history; nothing here was held to the files of the key.
+type Facts struct {
+	// Adoptions, Changes, Others and Closes count the records of the chain by [Kind]: the completed adoptions, the completed changes of the user
+	// IDs, every other record that is not a closing record, and the closing records.
+	Adoptions, Changes, Others, Closes int
+	// CompletedApplies counts the records of a completed apply of any kind.
+	CompletedApplies int
+	// Open are the ceremony folders that hold an attempt that no record and no closing record settles.
+	Open []string
+	// End is the digest of the end of the chain, "" when there is no record, and Records their count. The end is a closing record when one
+	// follows the newest completed record.
+	End     string
+	Records int
+	// Newest is the newest completed record of the chain, and HasNewest is false when the chain holds none. It is not the end of the chain when a
+	// closing record follows it.
+	Newest    Completed
+	HasNewest bool
+	// NewestWanted are the wanted files that the record of the newest completed record lists, with their digests: the files that the ceremony was
+	// made from, whose copies stand in the folder of that ceremony.
+	NewestWanted []files.FileRef
+	// TrustSequence is the highest trust sequence that a completed record names, 0 when there is none: the sequence that a plan for a change is
+	// made against.
+	TrustSequence int64
+	// Closed are the attempts that the closing records settled, in the order of the chain, and Chain the digests of every record.
+	Closed []ClosedAttempt
+	Chain  []string
+	// ClosedSequence is the highest number of a closed set that a closing record lists, 0 when none lists one. A closed set is not trust, and its number is
+	// never used again: see [Facts.NextSequence].
+	ClosedSequence int64
+
+	// orphan is true when a record of a change of the user IDs stands in the chain before any record of an adoption.
+	orphan bool
+
+	completed []completedRecord
+}
+
+// completedRecord is a completed record that was read, with the digest the chain gives for it. closedBefore is the highest number of a closed set that a closing
+// record before it in the chain lists, 0 when none does.
+type completedRecord struct {
+	info         Completed
+	rec          *files.Record
+	closedBefore int64
+}
+
+// NextSequence is the trust sequence that the next change of the user IDs takes: the next number that no set uses, the highest of every set that a record lists,
+// completed or closed, and one more. The sequence of the newest completed set stays the base that the change is made on ([Facts.TrustSequence]). With no closed
+// set it is the base plus one.
+func (f *Facts) NextSequence() int64 { return max(f.TrustSequence, f.ClosedSequence) + 1 }
+
+// ReadFacts reads the records of the chain of a history that was judged clean and whose order was settled (the State of its inspection), once
+// each, and returns the facts. The digest of every record that is read is held to the digest that the chain gives. More than
+// [MaxCompletedApplies] completed applies is an error that wraps [ErrTooManyApplies], and any other error is a read that failed: neither is a
+// finding of the bundle.
+func ReadFacts(fsys fsx.FS, hs *history.State) (*Facts, error) {
+	if hs == nil {
+		return nil, errors.New("personalstate: there is no state of the history")
+	}
+	f := &Facts{Open: hs.Unfinished, End: hs.End, Records: hs.Records}
+	applies := 0
+	for _, c := range hs.Chain {
+		if c.Command == files.CommandApply && c.Outcome == files.OutcomeCompleted {
+			applies++
+		}
+	}
+	if applies > MaxCompletedApplies {
+		return nil, fmt.Errorf("%w: %d completed applies, and at most %d are read", ErrTooManyApplies, applies, MaxCompletedApplies)
+	}
+	for _, c := range hs.Chain {
+		f.Chain = append(f.Chain, c.SHA256)
+		if c.Command == files.CommandClose {
+			f.Closes++
+			rec, err := readChainRecord(fsys, c)
+			if err != nil {
+				return nil, err
+			}
+			if rec.Closes != nil {
+				closed := ClosedAttempt{Ceremony: rec.Closes.Ceremony, Reason: rec.Closes.Reason}
+				closed.Set, closed.SetNumber = closedSetOf(rec)
+				f.ClosedSequence = max(f.ClosedSequence, closed.SetNumber)
+				f.Closed = append(f.Closed, closed)
+			}
+			continue
+		}
+		if c.Command != files.CommandApply || c.Outcome != files.OutcomeCompleted {
+			f.Others++
+			continue
+		}
+		rec, err := readChainRecord(fsys, c)
+		if err != nil {
+			return nil, err
+		}
+		done := Completed{Folder: c.Folder, SHA256: c.SHA256, Kind: KindOf(rec), TrustSequence: rec.TrustSequence}
+		f.CompletedApplies++
+		switch done.Kind {
+		case KindAdoption:
+			f.Adoptions++
+		case KindIdentity:
+			f.Changes++
+			if f.Adoptions == 0 {
+				f.orphan = true
+			}
+		default:
+			f.Others++
+		}
+		f.Newest, f.HasNewest, f.NewestWanted = done, true, slices.Clone(rec.Wanted)
+		f.TrustSequence = max(f.TrustSequence, rec.TrustSequence)
+		f.completed = append(f.completed, completedRecord{info: done, rec: rec, closedBefore: f.ClosedSequence})
+	}
+	return f, nil
+}
+
+// closedSetOf is the trust set that a closing record lists: the folder name and the number in it, or "" and 0 when the record lists no file of a trust set. The
+// history judged the record clean, which for a personal bundle means that it lists the files of one closed set of a change and nothing else.
+func closedSetOf(rec *files.Record) (set string, number int64) {
+	for _, a := range rec.Artifacts {
+		rest, ok := strings.CutPrefix(a.Path, "trust/")
+		if !ok {
+			continue
+		}
+		name, _, ok := strings.Cut(rest, "/")
+		if !ok {
+			continue
+		}
+		if n, ok := personalset.SetNumber(name); ok {
+			return name, n
+		}
+	}
+	return "", 0
+}
+
+// readChainRecord reads the record.json of a record of the chain and holds it to the digest that the chain gives.
+func readChainRecord(fsys fsx.FS, c history.CeremonyInfo) (*files.Record, error) {
+	b, err := fsx.ReadFile(fsys, "history/"+c.Folder+"/"+files.RecordFile)
+	if err != nil {
+		return nil, err
+	}
+	if files.Digest(b) != c.SHA256 {
+		return nil, fault(StageFiles, nil, "a record changed while it was read")
+	}
+	rec, err := files.ReadRecord(b)
+	if err != nil {
+		return nil, fault(StageFiles, err, "a record of the chain cannot be read")
+	}
+	return rec, nil
+}
+
+// Phase is the state of a personal bundle as far as the history tells it: what an apply may do with it.
+type Phase uint8
+
+// The phases of a personal bundle, in the order of the refusals of apply.
+const (
+	// PhaseFirst: no record and no attempt. An adoption may be planned.
+	PhaseFirst Phase = iota + 1
+	// PhaseClosedOnly: closing records and no completed apply. An adoption may be planned, against the end of the chain.
+	PhaseClosedOnly
+	// PhaseOpen: an attempt is open.
+	PhaseOpen
+	// PhaseAdopted: one completed adoption, and nothing after it that changes the key.
+	PhaseAdopted
+	// PhaseChanged: one completed adoption and one or more completed changes of the user IDs after it.
+	PhaseChanged
+	// PhaseAdoptedClosed: one completed adoption and closing records, and no change.
+	PhaseAdoptedClosed
+	// PhaseOtherKind: a completed ceremony that is not the adoption of a key or a change of its user IDs, a change with no adoption before it, or two
+	// adoptions.
+	PhaseOtherKind
+)
+
+// Phase says which phase the facts are in. An open attempt comes first, as it does in apply.
+func (f *Facts) Phase() Phase {
+	switch {
+	case len(f.Open) > 0:
+		return PhaseOpen
+	case f.NotJudged():
+		return PhaseOtherKind
+	case f.Adoptions == 1 && f.Changes > 0:
+		return PhaseChanged
+	case f.Adoptions == 1 && f.Closes > 0:
+		return PhaseAdoptedClosed
+	case f.Adoptions == 1:
+		return PhaseAdopted
+	case f.Closes > 0:
+		return PhaseClosedOnly
+	}
+	return PhaseFirst
+}
+
+// NotJudged reports whether the history holds a record that the state of the key does not judge: a completed ceremony of another kind, a second adoption,
+// or a change of the user IDs with no adoption before it. A bundle with one adoption and the changes of its user IDs after it is judged: the newest of
+// its trust sets holds the key that the records leave.
+func (f *Facts) NotJudged() bool {
+	return f.Others > 0 || f.Adoptions > 1 || f.orphan || (f.Changes > 0 && f.Adoptions == 0)
+}
+
+// Adopted reports whether the phase is one of a bundle that holds its one completed adoption.
+func (p Phase) Adopted() bool {
+	return p == PhaseAdopted || p == PhaseChanged || p == PhaseAdoptedClosed
+}
+
+// String is the name of the phase, in fixed words.
+func (p Phase) String() string {
+	switch p {
+	case PhaseFirst:
+		return "first"
+	case PhaseClosedOnly:
+		return "closed-only"
+	case PhaseOpen:
+		return "open"
+	case PhaseAdopted:
+		return "adopted"
+	case PhaseChanged:
+		return "adopted-and-changed"
+	case PhaseAdoptedClosed:
+		return "adopted-and-closed"
+	case PhaseOtherKind:
+		return "other-kind"
+	}
+	return "unknown"
+}
+
+// FilesStand says what stands under roots/ or trust/ of a bundle that no record lists: the path of the first file or entry, and "" when nothing
+// does. It is asked of a bundle with no completed apply, whose records list no file at all. An empty folder roots/<label>/ is not a file (a close
+// can leave one), and a name that starts with the temporary prefix is not looked at: the history skips it too, and a stopped run may have left one.
+// A folder that cannot be listed is an error.
+func FilesStand(fsys fsx.FS) (string, error) {
+	roots, err := listPlain(fsys, "roots")
+	if err != nil {
+		return "", err
+	}
+	for _, e := range roots {
+		path := "roots/" + e.Name()
+		if !e.IsDir() {
+			return path, nil
+		}
+		inner, err := listPlain(fsys, path)
+		if err != nil {
+			return "", err
+		}
+		if len(inner) > 0 {
+			return path + "/" + inner[0].Name(), nil
+		}
+	}
+	sets, err := listPlain(fsys, "trust")
+	if err != nil {
+		return "", err
+	}
+	if len(sets) > 0 {
+		return "trust/" + sets[0].Name(), nil
+	}
+	return "", nil
+}
+
+// listPlain lists a folder of the bundle without the names that start with the temporary prefix; a folder that does not exist has none.
+func listPlain(fsys fsx.FS, path string) ([]fs.DirEntry, error) {
+	ents, err := fsx.ReadDir(fsys, path)
+	switch {
+	case err == nil:
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("the folder %s/ cannot be listed: %w", path, err)
+	}
+	out := ents[:0:0]
+	for _, e := range ents {
+		if !fsx.HasTempPrefix(e.Name()) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}

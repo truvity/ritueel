@@ -134,6 +134,41 @@ type Record struct {
 	Revocations []RevocationEntry `json:"revocations,omitempty"`
 }
 
+// The words of the member change of an applied entry that a reader of the history knows.
+const (
+	// ChangeAdopt is the change of the adoption of an OpenPGP key.
+	ChangeAdopt = "adopt"
+	// ChangeIdentity is the change of the user IDs of an adopted key. A later version of ritueel makes it; the word is known now, so that a
+	// bundle that holds such a record is told from one that holds a ceremony of another kind.
+	ChangeIdentity = "identity"
+)
+
+// AppliedChange is one entry of "applied" of a record: the word of the change and the object it applied to. Both are bytes of the bundle, shown
+// only escaped.
+type AppliedChange struct {
+	Change string
+	Object string
+}
+
+// Changes reads "applied" into its typed form, in the order of the record. An entry that is not an object with the two members change and
+// object, each a text, and no other member, is an error, and no list is returned. A record with no applied has no change.
+func (r *Record) Changes() ([]AppliedChange, error) {
+	out := make([]AppliedChange, 0, len(r.Applied))
+	for _, e := range r.Applied {
+		m, ok := e.(map[string]any)
+		if !ok || len(m) != 2 {
+			return nil, formatError("ceremony record", "applied", "has an entry that is not an object with a change and an object")
+		}
+		change, ok1 := m["change"].(string)
+		object, ok2 := m["object"].(string)
+		if !ok1 || !ok2 {
+			return nil, formatError("ceremony record", "applied", "has an entry whose change or object is not a text")
+		}
+		out = append(out, AppliedChange{Change: change, Object: object})
+	}
+	return out, nil
+}
+
 // recordNoEmpty are the optional members of a record that are a digest, a time, a name or a word,
 // and that are left out rather than written as an empty text.
 var recordNoEmpty = []string{
