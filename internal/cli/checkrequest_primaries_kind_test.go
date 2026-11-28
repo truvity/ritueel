@@ -334,7 +334,7 @@ func exportedErrorKinds(t *testing.T, dir string) []string {
 // of the two lists fails this test, so no kind comes out of the command without the sentence by being forgotten.
 func TestEveryErrorKindOfTheBundleHasTheSentenceOrIsNotAFaultOfThePrimaries(t *testing.T) {
 	ofThePrimaries := []string{"ErrNoKeyring", "ErrPrimaries"}
-	others := []string{"ErrBundle", "ErrNoSettings", "ErrNoTrustSet"}
+	others := []string{"ErrBundle", "ErrNoSettings", "ErrNoTrustSet", "ErrPersonalSet"}
 	got := exportedErrorKinds(t, testrepo.Path(t, "internal", "bundle"))
 	want := slices.Sorted(slices.Values(append(slices.Clone(ofThePrimaries), others...)))
 	if !slices.Equal(got, want) {

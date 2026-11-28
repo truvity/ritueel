@@ -45,6 +45,12 @@ const (
 	// list cannot be read, or a list that is not the first has none, or a list has no sequence or one
 	// below 1.
 	AnchorUnknown Code = "anchor-unknown"
+	// PersonalSetInvalid: the trust set of a personal bundle, which has no root list, is not what an adoption writes: not
+	// exactly the two files <fingerprint>.pgp and <fingerprint>.asc, a certificate that is not the one whose digest the
+	// record lists, a fingerprint that is not the one in the names, an armoured file that is not exactly the armoured
+	// form of the certificate, a folder whose name is not the trust number and the first eight characters of the
+	// digest, or a certificate that no record lists.
+	PersonalSetInvalid Code = "personal-set-invalid"
 	// RootReturns: a root list holds a root key that left the root list, by its pin or by its
 	// OpenPGP fingerprint under another pin (record 0006, rule 54).
 	RootReturns Code = "root-returns"
@@ -66,7 +72,7 @@ const (
 var codeOrder = []Code{
 	ChainBroken, Fork, RecordOffChain, RecordNotCanonical, RecordVersionUnknown, RecordInvalid,
 	TranscriptDigest, FileDigest, FileMissing, FileUnlisted, TrustSetUnlisted, UnfinishedCeremony, AnchorUnknown,
-	RootReturns, TrustSequence, UnexpectedName, UnexpectedFile,
+	RootReturns, TrustSequence, PersonalSetInvalid, UnexpectedName, UnexpectedFile,
 }
 
 // Codes returns every code in the order findings are reported in.

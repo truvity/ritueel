@@ -534,22 +534,6 @@ func TestInspectNewestIsTheLastOfTheChainNotTheHighestName(t *testing.T) {
 	wantFailed(t, chainBundle(t, false, low...).inspect(), []wf{{TrustSequence, "trust/8-aaaaaaaa"}, {TrustSequence, "trust/7-aaaaaaaa"}})
 }
 
-// A set that has no root list (a personal bundle's set, record 0006, rule 12) is no list of the
-// State: it stands in no place of the order and holds no key.
-func TestInspectASetWithNoRootListIsNotAList(t *testing.T) {
-	b := chainBundle(t, false, cset{setN(1), keyList(1, kA)})
-	noList := func(r *rec) {
-		delete(r.artifacts, "trust/"+r.set+"/root-list.json")
-		r.refresh()
-	}
-	b.apply(noList)
-	b.apply(withSet(setN(3), keyList(3, kA)))
-	st := wantState(t, b.inspect(), setN(1), setN(3))
-	if st.Records != 3 || st.Newest.Name != setN(3) {
-		t.Errorf("State %+v", *st)
-	}
-}
-
 // Unfinished: a ceremony folder with attempt.json and no record is in it; a folder with a plan and
 // no attempt is not; one that a closing record names is not; one with a record is not. The names
 // are in the order of the names.

@@ -26,6 +26,11 @@ var ErrNoSettings = errors.New("bundle: no ritueel.yaml: this is not a bundle on
 // ErrNoTrustSet is wrapped by the error of [Bundle.Roots] for a bundle with no trust set: the first apply makes one.
 var ErrNoTrustSet = errors.New("bundle: the bundle has no trust set yet; the first apply makes one")
 
+// ErrPersonalSet is wrapped by the error of [Bundle.Roots], [Bundle.Primaries] and [Bundle.Checker] for a bundle whose newest trust
+// set is the set of a personal bundle: the certificate of the adopted key and its armoured form, no root list. A question that is
+// asked of a root list does not apply to such a bundle. The text of the error is plain words.
+var ErrPersonalSet = errors.New("a personal bundle has no root list, and this question is asked of one")
+
 // ErrBundle is returned by every call on a nil, closed or hand-made Bundle: only [Open] makes a usable one.
 var ErrBundle = errors.New("bundle: not a bundle that Open made")
 

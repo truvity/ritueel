@@ -15,6 +15,8 @@ import (
 
 	"ritueel.id/ritueel/internal/fsx"
 	"ritueel.id/ritueel/internal/handoff"
+	"ritueel.id/ritueel/internal/jsonset"
+	"ritueel.id/ritueel/internal/personalset"
 	"ritueel.id/ritueel/internal/rootlist"
 )
 
@@ -118,11 +120,38 @@ func (b *Bundle) readNewest() (*newestSet, error) {
 	if newest.Number == 0 {
 		return nil, ErrNoTrustSet
 	}
+	if err := b.refusePersonal(newest); err != nil {
+		return nil, err
+	}
 	list, refs, err := b.readSet(newest)
 	if err != nil {
 		return nil, err
 	}
 	return &newestSet{set: newest, list: list, roots: refs}, nil
+}
+
+// refusePersonal returns [ErrPersonalSet] for a newest trust set that has no root list and holds files named as those of a personal set (judged by
+// internal/personalset), so that a command is told that its question does not apply and is not shown the fault of a file that a
+// personal set never has. Any other set is read as before.
+func (b *Bundle) refusePersonal(set TrustSet) error {
+	dir := TrustDir + "/" + set.Name
+	ents, err := fsx.ReadDir(b.fsys, dir)
+	if err != nil {
+		return nil // the read of the set says what is wrong with it
+	}
+	for _, e := range ents {
+		if e.Name() == rootListFile {
+			return nil
+		}
+	}
+	if !personalset.PersonalNames(ents) {
+		return nil
+	}
+	if _, whole := personalset.Shape(ents); !whole {
+		// what a stopped run of a change left (a closed set: one file): a personal bundle has no root list either way
+		return fmt.Errorf("the newest trust set %s holds files of a personal set and no root list: %w", jsonset.EscapeExact(set.Name), ErrPersonalSet)
+	}
+	return fmt.Errorf("the newest trust set %s has the two files of a personal set and no root list: %w", jsonset.EscapeExact(set.Name), ErrPersonalSet)
 }
 
 // readSet reads the list and the CA bundle of one trust set and returns the list and its roots in the order of

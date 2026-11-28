@@ -125,7 +125,7 @@ func TestEveryFaultOfThePrimariesIsOfTheKindErrPrimaries(t *testing.T) {
 			if !errors.Is(err, bundle.ErrPrimaries) {
 				t.Errorf("error %q is not of the kind ErrPrimaries", err)
 			}
-			if errors.Is(err, bundle.ErrBundle) || errors.Is(err, bundle.ErrNoTrustSet) || errors.Is(err, bundle.ErrNoSettings) {
+			if errors.Is(err, bundle.ErrBundle) || errors.Is(err, bundle.ErrNoTrustSet) || errors.Is(err, bundle.ErrNoSettings) || errors.Is(err, bundle.ErrPersonalSet) {
 				t.Errorf("error %q is also of another kind of the bundle", err)
 			}
 			// Only a missing file is an error of the kind ErrNoKeyring, and only it wraps the error of the read.
@@ -288,7 +288,7 @@ func exportedErrors(t *testing.T, dir string, prefix string) []string {
 func TestEveryErrorKindOfThePrimariesPathIsClassified(t *testing.T) {
 	// The kinds of package bundle: those of the primaries and the others.
 	primaries := []string{"ErrNoKeyring", "ErrPrimaries"}
-	others := []string{"ErrBundle", "ErrNoSettings", "ErrNoTrustSet"}
+	others := []string{"ErrBundle", "ErrNoSettings", "ErrNoTrustSet", "ErrPersonalSet"}
 	got := exportedErrors(t, testrepo.Path(t, "internal", "bundle"), "Err")
 	want := slices.Sorted(slices.Values(append(slices.Clone(primaries), others...)))
 	if !slices.Equal(got, want) {

@@ -389,27 +389,6 @@ func TestTrustSequenceLeavesOutSetsThatHaveNoPlaceOfTheirOwn(t *testing.T) {
 	})
 }
 
-// A set that has no root list (a personal bundle's set) has a number in its name and no sequence.
-func TestTrustSequenceASetWithNoRootListIsHeldToTheOrder(t *testing.T) {
-	noList := func(r *rec) {
-		delete(r.artifacts, "trust/"+r.set+"/root-list.json")
-		r.refresh()
-	}
-	t.Run("in order", func(t *testing.T) {
-		b := newBundle(t)
-		b.apply()
-		b.apply(noList)
-		b.apply()
-		wantExactly(t, b.run())
-	})
-	t.Run("a number that repeats", func(t *testing.T) {
-		b := newBundle(t)
-		b.apply(withSet(setN(2), keyList(2, kA)))
-		r := b.apply(setName("2-bbbbbbbb"), noList)
-		wantExactly(t, b.run(), wf{TrustSequence, "trust/" + r.set})
-	})
-}
-
 // A sequence below 1 is anchor-unknown with the case in the detail; the list is read all the same,
 // so a key that it holds counts for the lists after it (it hides nothing).
 func TestAnchorUnknownASequenceBelowOne(t *testing.T) {

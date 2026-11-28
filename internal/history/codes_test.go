@@ -14,7 +14,7 @@ import (
 var pageOrder = []string{
 	"chain-broken", "fork", "record-off-chain", "record-not-canonical", "record-version-unknown",
 	"record-invalid", "transcript-digest", "file-digest", "file-missing", "trust-set-unlisted",
-	"unfinished-ceremony", "anchor-unknown", "root-returns", "trust-sequence", "unexpected-name", "unexpected-file",
+	"unfinished-ceremony", "anchor-unknown", "root-returns", "trust-sequence", "personal-set-invalid", "unexpected-name", "unexpected-file",
 }
 
 func TestCodesAreTheNamesOfThePageInTheOrderOfThePage(t *testing.T) {
@@ -197,6 +197,19 @@ var codeCases = []codeCase{
 			return b, []wf{{AnchorUnknown, "trust/" + r.set + "/root-list.json"}}
 		},
 		reasons: []Code{AnchorUnknown}, records: 1,
+	},
+	{
+		name: "personal-set-invalid: a trust set with no root list that is not what an adoption writes",
+		build: func(t *testing.T) (*bundle, []wf) {
+			b := newBundle(t)
+			fp := strings.Repeat("a", 40)
+			r := b.apply(func(r *rec) {
+				r.artifacts = map[string][]byte{"trust/" + r.set + "/" + fp + ".pgp": []byte("x"), "trust/" + r.set + "/" + fp + ".asc": []byte("y")}
+				r.refresh()
+			})
+			return b, []wf{{PersonalSetInvalid, "trust/" + r.set}}
+		},
+		reasons: []Code{PersonalSetInvalid}, records: 1,
 	},
 	{
 		name: "root-returns: a root key that left the root list is on a later list",

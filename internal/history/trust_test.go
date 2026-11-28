@@ -421,20 +421,6 @@ func TestRootListThatAnchorsToARecordThatIsNotValidIsUnknown(t *testing.T) {
 	has(t, rep, AnchorUnknown, "trust/"+second.set+"/root-list.json")
 }
 
-func TestTrustSetWithNoRootListIsNotChecked(t *testing.T) {
-	// A personal bundle's trust set has only a certificate (record 0006, rule 12).
-	b := newBundle(t)
-	b.apply(func(r *rec) {
-		r.artifacts = map[string][]byte{"trust/" + r.set + "/root.pem": []byte("-----BEGIN CERTIFICATE-----\n")}
-		r.refresh()
-	})
-	b.apply(func(r *rec) {
-		r.artifacts = map[string][]byte{"trust/" + r.set + "/root.pem": []byte("-----BEGIN CERTIFICATE-----\nx\n")}
-		r.refresh()
-	})
-	wantFindings(t, b.run(), nil)
-}
-
 func TestRootListThatIsAFolderOrALinkCannotBeRead(t *testing.T) {
 	t.Run("a folder", func(t *testing.T) {
 		b := newBundle(t)
@@ -472,4 +458,13 @@ func TestRootListThatIsAFolderOrALinkCannotBeRead(t *testing.T) {
 		rep := b.run()
 		wantFindings(t, rep, []wf{{AnchorUnknown, p}, {FileDigest, p}})
 	})
+}
+
+// A set with a root list that loses it is a missing file that its record lists, as before; it is not taken for a personal set,
+// and it is a failure as a set that has neither a root list nor the personal shape.
+func TestASetThatLosesItsRootListIsMissingAndNotJudgedAsAPersonalSet(t *testing.T) {
+	b := newBundle(t)
+	r := b.apply()
+	b.remove("trust/" + r.set + "/root-list.json")
+	wantFindings(t, b.run(), []wf{{FileMissing, "trust/" + r.set + "/root-list.json"}, {PersonalSetInvalid, "trust/" + r.set}})
 }
