@@ -33,7 +33,7 @@ Not tested: whether keys.openpgp.org accepts a certify-only primary with its sub
 
 ## A code host
 
-For GitHub and GitLab (Codeberg is not checked, see below) ritueel prints text and does nothing else: the path of the public key file, the link where the key is added, and the command of the host's own tool. It holds no token and does not call the tool.
+For GitHub and GitLab (Codeberg is not checked, see below) ritueel is meant to print text and do nothing else: the path of the public key file, the link where the key is added, and the command of the host's own tool. It is meant to hold no token and not to call the tool. The next steps that `apply` prints today do not name a link or a command of a host.
 
 For GitHub:
 

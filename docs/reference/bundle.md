@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-*Not built yet. This is the layout the M2 code writes ([issue #8](https://github.com/truvity/ritueel/issues/8), [issue #9](https://github.com/truvity/ritueel/issues/9)); the rules it follows are in [record 0006](../decisions/0006-bundle-history-and-trust-files.md) and [record 0005](../decisions/0005-a-ceremony-and-where-it-runs.md).*
+*Partly built. `ritueel new` writes the starter wanted files; `apply` writes the plan and ceremony folders, `roots/` and the trust sets; `check history` reads the bundle. Not built: `join`, `want`, requests and answers, and the writers of the card maps, the sealed files, the `attestation/` files and the `aws_kms` block. This is the layout the M2 code writes ([issue #8](https://github.com/truvity/ritueel/issues/8), [issue #9](https://github.com/truvity/ritueel/issues/9)); the rules it follows are in [record 0006](../decisions/0006-bundle-history-and-trust-files.md) and [record 0005](../decisions/0005-a-ceremony-and-where-it-runs.md).*
 
 ritueel keeps everything it knows about one organisation or one person in one **bundle**, a directory of plain files with a fixed structure ([record 0006](../decisions/0006-bundle-history-and-trust-files.md), rule 1). A person writes only the **wanted files**. ritueel writes the rest, and it only adds files: it never rewrites a file of the history (record 0006, rule 31). [Learn](/learn/the-history/) advises on where to keep the bundle and how to back it up and restore it. ritueel needs no git (record 0006, rule 7), and the holder is still advised to keep the bundle in version control (record 0006, rule 11).
 
@@ -108,7 +108,7 @@ The trust sequence is one integer for the bundle. It grows by one whenever any t
 
 ## How a file is written
 
-[Record 0006](../decisions/0006-bundle-history-and-trust-files.md), rule 31, decides: a ceremony only adds files, each named by its identity (a digest or a time) and written whole or not at all. These are the steps: under a temporary name, then one rename. The commands write in this order, so a stop leaves a file whole or leaves it unwritten. The package `internal/fsx` does these steps; the commands that use it are not built yet. [The root folder of the writer](/reference/bundle/#the-root-folder-of-the-writer) and [Names](/reference/bundle/#names) say what else it promises.
+[Record 0006](../decisions/0006-bundle-history-and-trust-files.md), rule 31, decides: a ceremony only adds files, each named by its identity (a digest or a time) and written whole or not at all. These are the steps: under a temporary name, then one rename. The commands write in this order, so a stop leaves a file whole or leaves it unwritten. The package `internal/fsx` does these steps; `new` and `apply` use it. [The root folder of the writer](/reference/bundle/#the-root-folder-of-the-writer) and [Names](/reference/bundle/#names) say what else it promises.
 
 | # | Step | Source |
 |---|---|---|
@@ -307,7 +307,7 @@ keyring:
 | `keyring` | Proposed; no record has this member. `license` would be the SPDX identifier written into the `.rpm`, which the release pipeline builds ([record 0009](../decisions/0009-release-keys-and-the-keyring.md), rule 22): the holder's choice, which ritueel does not default ([the keyring package](/reference/keyring-package/)). |
 | `keyservers` | Proposed in record 0011 (rule 4 decides a managed list; the block and its member names are proposed). The keyservers `ritueel publish` may send the public OpenPGP key to, one entry for each server (an address and the kind, the keys.openpgp.org interface or HKP). The holder lists them; `new` ships no default that sends, and keys.openpgp.org and keyserver.ubuntu.com are commented examples ([record 0011](../decisions/0011-publishing-and-what-to-do-after-a-ceremony.md)). It is not in the schema below until it is decided. |
 
-The schema, in JSON Schema (draft 2020-12), which the code ships and checks the file against:
+The schema, in JSON Schema (draft 2020-12). The code does not ship it or run it: it checks the file with its own tables of members, and a test compares the member names, the required members, the enum values and `additionalProperties: false` of those tables with this schema:
 
 ```json
 {
@@ -523,8 +523,8 @@ A software root key ([the `software` store](../decisions/0002-where-a-key-lives.
 
 ## Follow-ups
 
-- The code that writes the wanted files, the card maps, the sealed files, the `attestation/` files and the `aws_kms` block ([issue #8](https://github.com/truvity/ritueel/issues/8), [issue #11](https://github.com/truvity/ritueel/issues/11), [issue #12](https://github.com/truvity/ritueel/issues/12)); their formats are on [the cards page](/reference/cards/) and [the cloud root page](/reference/kms-root/).
-- The ceremony folder, and the commands that use the steps of a write ([issue #9](https://github.com/truvity/ritueel/issues/9)).
+- The code that writes the wanted files after the starter files (`want`), the card maps, the sealed files, the `attestation/` files and the `aws_kms` block ([issue #8](https://github.com/truvity/ritueel/issues/8), [issue #11](https://github.com/truvity/ritueel/issues/11), [issue #12](https://github.com/truvity/ritueel/issues/12)); their formats are on [the cards page](/reference/cards/) and [the cloud root page](/reference/kms-root/).
+- The ceremony folders of the other ceremonies (a request, a card, a cloud key, a change of the root keys) and the commands that write them ([issue #9](https://github.com/truvity/ritueel/issues/9)).
 - The CRLs and the SSH CA key list in a trust set come with their builders ([issue #30](https://github.com/truvity/ritueel/issues/30), [issue #55](https://github.com/truvity/ritueel/issues/55)), in M4. The first form of the keyring file, with the primaries only, is written from M2; its full form, with the subkeys and their bindings, comes with its builder ([issue #15](https://github.com/truvity/ritueel/issues/15)) in M5.
 
 ## Later

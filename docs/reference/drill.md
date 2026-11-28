@@ -63,7 +63,7 @@ The drills, in the order they are built: the lost-card drill, which is the adopt
 
 ## When it is due
 
-Once a year, with the yearly ceremony, and after any change to where the bundle or the revocation signatures live. `status` raises a notice (exit code 10, kind `drill`) when the newest restore report is older than 13 months, or when there is none and a yearly ceremony has been recorded. The yearly rhythm is ritueel's own policy, chosen to match the yearly ceremony. The card check and the proof of life that run every six months ([record 0007](../decisions/0007-changing-and-losing-a-root.md)) are not drills, and the restore check stays yearly.
+Once a year, with the yearly ceremony, and after any change to where the bundle or the revocation signatures live. `status` raises a notice (exit code 10, kind `drill`) when the newest restore report is older than 13 months, or when there is none and a yearly ceremony has been recorded. The yearly rhythm is ritueel's own policy, chosen to match the yearly ceremony. The card check and the proof of life every six months are a rule of [record 0007](../decisions/0007-changing-and-losing-a-root.md) (rule 26) that no command runs yet; they are not drills, and the restore check stays yearly.
 
 ## Follow-ups
 

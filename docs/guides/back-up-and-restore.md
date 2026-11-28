@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-*Design phase: not built yet. The restore check is planned as the command `ritueel check restore`. Read [The history](/learn/the-history/) first for what is kept, where, and why.*
+*Design phase. Only `ritueel check history` of the commands of this guide is built; the restore check `ritueel check restore`, `ritueel status` and the rest are planned. Read [The history](/learn/the-history/) first for what is kept, where, and why.*
 
 ## What you start with
 
