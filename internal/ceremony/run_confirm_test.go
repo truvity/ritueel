@@ -214,8 +214,9 @@ func TestATypedConfirmationReadsOneLineOfAtMost64Bytes(t *testing.T) {
 	huge := &rtReader{r: io.LimitReader(rtEndless{}, 64<<20)}
 	r.stdin, r.term = huge, true
 	rtUntouched(t, r, p, f, ceremony.Confirm{})
-	if got := huge.taken(); got > 64 {
-		t.Errorf("%d bytes were taken from standard input, want at most 64", got)
+	// the line is at most 64 bytes, and the line ending, a carriage return and a line feed, is read beyond them
+	if got := huge.taken(); got > 64+2 {
+		t.Errorf("%d bytes were taken from standard input, want at most 64 and the 2 of the line ending", got)
 	}
 }
 

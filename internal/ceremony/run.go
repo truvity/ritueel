@@ -14,6 +14,7 @@ import (
 	"ritueel.id/ritueel/internal/history"
 	"ritueel.id/ritueel/internal/jsonset"
 	"ritueel.id/ritueel/internal/keydir"
+	"ritueel.id/ritueel/internal/keystore/software"
 	"ritueel.id/ritueel/internal/wanted"
 )
 
@@ -49,6 +50,21 @@ type RunIn struct {
 	// directory: the store is started later, after the confirmation ([RootStore.Start]). It is the place
 	// where a test puts a store of its own.
 	OpenStore func(keyDir, bundleDir string) (RootStore, error)
+
+	// The members below are for the run of an adoption and are not used by any other plan.
+	//
+	// Export is the bytes of the exported key file, read again for this run. The caller clears them when the run
+	// has returned.
+	Export []byte
+	// Passphrases is where the passphrases of the run come from: a person at a terminal, or a descriptor. The run
+	// wraps it in one session, so that a passphrase is asked for once. PassphrasesAgain says that a person can be
+	// asked again after a wrong or refused passphrase (a terminal); a source that cannot (a descriptor) is asked
+	// once for each passphrase.
+	Passphrases      software.PassphraseSource
+	PassphrasesAgain bool
+	// OpenAdoptStore opens the key store of an adoption over the session of the run; nil means the software store in
+	// the passphrase mode. Opening writes nothing.
+	OpenAdoptStore func(keyDir, bundleDir string, src software.PassphraseSource) (AdoptRunStore, error)
 }
 
 // RootInfo is one root key of the ceremony, as the result of a run lists it (docs/reference/cli.md,
@@ -62,8 +78,10 @@ type RootInfo struct {
 	Test bool
 	// X509SPKISHA256 is the pin of the key.
 	X509SPKISHA256 string
-	// NotAfter is when the root certificate of the key ends.
+	// NotAfter is when the root certificate of the key ends, or the key of an adoption.
 	NotAfter string
+	// OpenPGPFingerprint is the fingerprint of the OpenPGP primary of an adopted key; it is empty for an X.509 root key.
+	OpenPGPFingerprint string
 }
 
 // Done is what a run that ended well returns. Everything in it was read back from the disk.
@@ -106,7 +124,8 @@ type StoppedError struct {
 	// Ceremony is the name of the ceremony folder.
 	Ceremony string
 	// Step is the step that stopped: "write-plan", "key-store", "attempt", "make", "journals", "transcript",
-	// "artifacts", "record" or "check".
+	// "artifacts", "record" or "check"; the make step of an adoption names its own five (StepAdoptKeyFile and
+	// the steps after it, see [MakeAdoption]).
 	Step string
 	// Attempt is true when attempt.json was or may have been written and no record was written: the
 	// ceremony is "started" and no record closes it.
@@ -148,8 +167,12 @@ type run struct {
 	storeStarted bool // the key store was started, so the folder test-only-keys stands in the key directory
 	limitShown   bool
 	confirmed    string // the time of the confirmation
-	started      string // the time of the attempt
-	phase        phase
+	// confirmedText is what confirmed the plan: the whole digest (--confirm) or the characters that were typed.
+	confirmedText string
+	// adopt is what the run of an adoption holds before its attempt (see [run.prepareAdoption]).
+	adopt   *adoptionPrep
+	started string // the time of the attempt
+	phase   phase
 }
 
 // phase is what a stop leaves on disk, in the order of the writes.
@@ -233,7 +256,27 @@ func Run(ctx context.Context, in RunIn) (*Done, error) {
 }
 
 // begin judges the input that needs no file.
-func (r *run) begin() error {
+func (r *run) begin() error { return r.beginKind(kindFirstApply) }
+
+// The kinds of plan that a run takes.
+type planKind uint8
+
+const (
+	kindFirstApply planKind = iota
+	kindAdoption
+)
+
+// beginAs is begin for the plan of an adoption (adopt is true) or for any other plan: the plan of the other
+// kind is refused: [Run] sends the plan of an adoption to [run.runAdoption].
+func (r *run) beginAs(adopt bool) error {
+	if adopt {
+		return r.beginKind(kindAdoption)
+	}
+	return r.beginKind(kindFirstApply)
+}
+
+// beginKind is begin for the plan of one kind: the plan of another kind is refused, since [Run] sends each kind to its own run.
+func (r *run) beginKind(kind planKind) error {
 	in := r.in
 	if r.ctx == nil {
 		return errors.New("ceremony: there is no context")
@@ -263,6 +306,16 @@ func (r *run) begin() error {
 	}
 	if own.SHA256 != in.Plan.SHA256 {
 		return errors.New("ceremony: the digest of the plan is not the digest of its bytes, and nothing was written")
+	}
+	have := kindFirstApply
+	if own.Adopts() {
+		have = kindAdoption
+	}
+	if have != kind {
+		if have == kindAdoption {
+			return &adoptFault{msg: "the plan is the plan of an adoption, which another run takes; nothing was written"}
+		}
+		return &adoptFault{msg: "the plan is not the plan of an adoption; nothing was written"}
 	}
 	r.plan = own
 	return nil
@@ -477,11 +530,13 @@ func (r *run) checkConsole() error {
 // writeFolder is the fourth step for a direct apply: the confirmation was given, and now the ceremony folder is made
 // with plan.json and the copies. A saved plan has its folder already, adopted in the preflight.
 func (r *run) writeFolder() error {
-	now, err := r.in.Env.now()
-	if err != nil {
-		return err
+	if r.confirmed == "" {
+		now, err := r.in.Env.now()
+		if err != nil {
+			return err
+		}
+		r.confirmed = timeText(now)
 	}
-	r.confirmed = timeText(now)
 	if r.in.Saved {
 		r.phase = phasePlanned
 		return nil
