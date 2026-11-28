@@ -23,6 +23,9 @@ type Env struct {
 	// (record 0005, rule 9; record 0010, rule 13); the zero value is false, so a run that was not told
 	// that a person is there asks for --confirm.
 	StdinIsTerminal bool
+	// Self describes the program that runs, for the member ritueel of a report, as the plan of a ceremony does; nil means
+	// buildinfo.Self, which hashes the file of the running program.
+	Self func() (buildinfo.Program, error)
 	// Terminal is where the passphrases of an adoption are asked for when --passphrase-fd is not given. Nil means the
 	// terminal of Stdin, which is a terminal only when Stdin is the file of one; a test puts a terminal of its own here.
 	Terminal prompt.Terminal

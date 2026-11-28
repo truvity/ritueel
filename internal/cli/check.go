@@ -20,6 +20,7 @@ var checkSpec = spec{
 	subs: []spec{
 		checkHistorySpec,
 		checkRequestSpec,
+		checkRestoreSpec,
 	},
 }
 
