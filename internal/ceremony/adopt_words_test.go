@@ -126,3 +126,42 @@ func TestTheWordsSayForWhichUserIDAnOlderUncountedSignatureWasLeftOut(t *testing
 		t.Errorf("%+v", p.Adoption.UserIDs)
 	}
 }
+
+// The words say what running the plan does, and they are made from the plan when they are shown: they are in no plan document,
+// so changing them changes no digest.
+func TestTheWordsOfAnAdoptionSayWhatRunningThePlanDoes(t *testing.T) {
+	f := mgFixture(t, exporttest.P384, true)
+	text := strings.Join(f.plan.Words(), "\n")
+	for _, w := range []string{
+		"making this plan opened no secret and asked for no passphrase; running it asks for that passphrase, opens the secret to try it and again to keep the key, and keeps the key in a new encrypted key file under a new passphrase that you give (typed twice at a terminal)",
+		"running this plan signs with your key and writes the files listed above",
+		"if a run stops after its attempt was opened and before its record was written, this bundle keeps an open attempt until you close it with ritueel close and its name, and you then run apply again in this bundle with a fresh key directory, which makes a new plan; the same plan is never run again; the key directory of the stopped run may hold an encrypted copy of the key under the passphrase chosen then and revocation files that no record lists, and is not to be used as the copy for the restore check; if a root file or a trust set stands from the stopped run, closing that case is not built yet, ritueel close refuses it, and you then start again with a new bundle and a fresh key directory",
+		"the exported file is never touched",
+		"to stop here, do not confirm: a run writes nothing before the confirmation",
+	} {
+		if !strings.Contains(text, w) {
+			t.Errorf("the words lack %q", w)
+		}
+	}
+	for _, old := range []string{"built by a later version of ritueel: this plan", "nothing is signed by it", "no command closes an attempt", "because no command closes", "unless a root file or a trust set stands from the stopped run"} {
+		if strings.Contains(text, old) {
+			t.Errorf("the words still say %q", old)
+		}
+	}
+	// an export that is not protected: nothing is asked for it and nothing is tried
+	open := strings.Join(mgFixture(t, exporttest.P384, false).plan.Words(), "\n")
+	if w := "running it asks for no passphrase of the file, reads the secret as it stands, and keeps the key in a new encrypted key file under a new passphrase that you give (typed twice at a terminal)"; !strings.Contains(open, w) || strings.Contains(open, "opens the secret to try") {
+		t.Errorf("the words of an export that is not protected: %s", open)
+	}
+	// the sentence comes before the digest, which is the last line
+	lines := f.plan.Words()
+	if !strings.HasPrefix(lines[len(lines)-1], "plan digest ") || lines[len(lines)-2] != "to stop here, do not confirm: a run writes nothing before the confirmation" {
+		t.Errorf("the last lines: %q", lines[len(lines)-2:])
+	}
+	// no plan document holds any of the words
+	for _, w := range []string{"running this plan signs", "to stop here", "no command closes an attempt", "until you close it with ritueel close"} {
+		if strings.Contains(string(f.plan.JSON), w) {
+			t.Errorf("the plan holds the words %q", w)
+		}
+	}
+}
