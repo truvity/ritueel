@@ -54,9 +54,11 @@ func (e *BackendError) Error() string {
 // input is not a terminal. A caller tells it with errors.Is.
 var ErrNotConfirmed = errors.New("not confirmed")
 
-// ErrNotBuilt is the kind of a refusal of something that the first apply of this version does not
-// make: a root of a kind that is not built, a root that is not a test root, a personal bundle. It is
-// a failure (exit code 1), and nothing was written. Callers tell it with errors.Is.
+// ErrNotBuilt is the kind of a refusal of something that this version does not make: a root of a kind
+// that is not built, a root that is not a test root in a bundle that is not personal, a bundle with
+// several root files of one kind, and a personal bundle whose root file lists anything but the one
+// adopted key (the roles of stage two are not built). It is a failure (exit code 1), and nothing was
+// written. Callers tell it with errors.Is.
 var ErrNotBuilt = errors.New("this version does not build that yet")
 
 // ErrNotFirst is the kind of the refusal of a bundle that is not in the first state: this version

@@ -139,9 +139,9 @@ func TestPersonalFindTakesNothingButAMissingUserIDsFileForAMissingOne(t *testing
 			}
 		})
 	}
-	// And the file that is not there is no fault: the bundle is not built, as before.
+	// And the file that is not there is no fault: the bundle adopts its key.
 	dir := pfWrite(t, pnFiles())
-	if _, err := pnFind(t, dir, func() time.Time { return pnNow }); !errors.Is(err, ceremony.ErrNotBuilt) {
+	if f, err := pnFind(t, dir, func() time.Time { return pnNow }); err != nil || !f.Adopts() {
 		t.Errorf("no user IDs file: %v", err)
 	}
 }
