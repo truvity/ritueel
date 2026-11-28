@@ -5,7 +5,7 @@ sidebar:
   order: 9
 ---
 
-*Design phase: only `ritueel new --template personal` is built, and `ritueel apply` refuses such a bundle as not built. This page is the plan that `ritueel new` and `ritueel apply` will follow ([issue #18](https://github.com/truvity/ritueel/issues/18), M3 for stage one); the record behind it, [record 0008](../decisions/0008-a-persons-own-key.md), is `Accepted`: a signing subkey and an authentication subkey on each day-to-day card, an encryption subkey made in software, and a software primary replaced at most every three years. The steps below make the signing subkey; the other subkeys are in [Day-to-day subkeys](#day-to-day-subkeys). The files are in [Personal OpenPGP](/reference/personal-openpgp/). Read [the OpenPGP custody chain](/learn/chain-openpgp/) first for why a primary key and a daily subkey are two keys.*
+*Design phase: `ritueel new --template personal` is built, and `ritueel apply --plan-only --import` makes the plan of the adoption of a key you already have ([If you already have a primary](#if-you-already-have-a-primary)); running that plan is not built. The steps under Steps, which make a new primary and a subkey on a card, are the plan that `ritueel apply` will follow ([issue #18](https://github.com/truvity/ritueel/issues/18), M3 for stage one); the record behind it, [record 0008](../decisions/0008-a-persons-own-key.md), is `Accepted`: a signing subkey and an authentication subkey on each day-to-day card, an encryption subkey made in software, and a software primary replaced at most every three years. The steps below make the signing subkey; the other subkeys are in [Day-to-day subkeys](#day-to-day-subkeys). The files are in [Personal OpenPGP](/reference/personal-openpgp/). Read [the OpenPGP custody chain](/learn/chain-openpgp/) first for why a primary key and a daily subkey are two keys.*
 
 You want to sign commits and releases, and maybe log in, with a key that cannot be copied off your computer, and a primary key you can lose a card without losing. The answer is two keys: a **primary key** that signs rarely and stays offline in an encrypted file, and a **daily subkey** that is born on a card and does the signing.
 
@@ -27,7 +27,18 @@ You want to sign commits and releases, and maybe log in, with a key that cannot 
 
 ## If you already have a primary
 
-Planned for stage one (M3): an existing primary may be adopted as it is, with its history, as a software key in a key file. It is marked adopted, may be RSA-4096 or Ed25519 and without expiry on arrival, gets an expiry at adoption, and is replaced within three years of adoption or moved to stage two, where card-born primaries replace it ([record 0008](../decisions/0008-a-persons-own-key.md), rule 5).
+You can plan the adoption of a key you already have: ritueel reads the key you export and shows what it would keep, which user IDs it would sign again with a new end date and which signatures it would make, and it writes the plan ([record 0008](../decisions/0008-a-persons-own-key.md), rule 5). Running the plan is not built: `ritueel apply` refuses it as not built, with exit code 1 and nothing written, so in this version no key is kept, nothing is signed and nothing is published, and ritueel never changes your own OpenPGP program or its copy of the key. A subkey on a card, the yearly renewal, publishing and stage two are not built either.
+
+The key must be a version 4 primary, RSA-4096, Ed25519 or P-384, with its secret in your own OpenPGP program (not on a card).
+
+Make the plan on the offline system: ritueel cannot check which machine it is, and keeping that rule is yours. The places of [What you start with](#what-you-start-with) are the ones used below.
+
+1. **Make the bundle.** Run `ritueel new --template personal DIR`. In your editor, set your name and address in `ritueel.yaml`: they become the primary user ID. In `want/roots/openpgp.yaml` write the fingerprint of your key and `valid_until`, a day at most 36 months ahead ([the file](/reference/personal-openpgp/#the-bundle)). In `want/openpgp.yaml` list further user IDs, and give `retire: true` to one that you want to retire. Result: the wanted files say which key, until when, and which user IDs.
+2. **Export the key.** In your own OpenPGP program export the secret key of the primary to a file outside the bundle and outside any repository, named with letters, digits, dots, hyphens and underscores, for example `export.asc` (with GnuPG: `gpg --export-secret-keys --armor <fingerprint>`). Result: a file with the secret. Keep its passphrase if you protected it. Your key stays in your program.
+3. **Make the plan.** Run `ritueel --dir DIR apply --plan-only --import export.asc`. It opens no secret and asks for no passphrase. Result: the plan in words and its digest, and a plan folder under `history/`. If it is refused (exit code 3), the text and the reason say why ([the reasons](/reference/personal-openpgp/#the-plan-of-an-adoption)): change the wanted file, or fix the key in your own program and export it again.
+4. **Read the words.** Check that the fingerprint is yours, the new end of the key, what happens to each user ID (kept, new or retired), the signatures to be made, and what is left out. Certifications that other people made on your user IDs are left out of the new certificate; they stay in your own keyring and on the key servers. Result: you know what you are confirming. The plan is good for 24 hours; after that, make it again.
+
+Keep the export file offline: it holds your secret key, and ritueel did not change it. The words of the plan also speak of a run, of a stop and of `ritueel close`, and none of these is built yet.
 
 ## Day-to-day subkeys
 
