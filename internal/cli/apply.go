@@ -131,6 +131,9 @@ func runIn(ctx context.Context, c *Call, dir string, saved bool) (*Result, error
 		if err != nil {
 			return nil, applyError(err)
 		}
+		if found.Adopts() {
+			return nil, personalNotBuilt()
+		}
 		if found.Nothing() {
 			return &Result{ExitCode: ExitOK, Text: nothingToApply}, nil
 		}
@@ -154,6 +157,12 @@ func runIn(ctx context.Context, c *Call, dir string, saved bool) (*Result, error
 		return nil, fmt.Errorf("the ceremony %s is recorded, but a line of it could not be shown: %w", jsonset.EscapeExact(done.Ceremony), err)
 	}
 	return resultOf(in.Plan, done), nil
+}
+
+// personalNotBuilt is the refusal of apply for a personal bundle that passed the check of its wanted files, until the command
+// plans and runs the adoption of its key. It is the refusal that Find gave before.
+func personalNotBuilt() error {
+	return applyError(fmt.Errorf("%w: a personal bundle (kind: personal in ritueel.yaml) passed the check of its wanted files; adoption and subkeys are built by later parts, so apply makes no plan and makes no key; nothing was written", ceremony.ErrNotBuilt))
 }
 
 // resultOf is the Result of a ceremony that ended well: the members ceremony, plan, record, artifacts,
@@ -196,6 +205,9 @@ func planOnlyIn(ctx context.Context, c *Call, dir string) (*Result, error) {
 	found, err := ceremony.Find(ctx, ceremony.FindInput{FS: w.FS, Now: c.Env.Now})
 	if err != nil {
 		return nil, applyError(err)
+	}
+	if found.Adopts() {
+		return nil, personalNotBuilt()
 	}
 	if found.Nothing() {
 		return &Result{ExitCode: ExitOK, Text: nothingToApply}, nil

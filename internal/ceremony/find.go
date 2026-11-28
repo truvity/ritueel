@@ -108,8 +108,9 @@ func (f *Found) Nothing() bool { return f == nil || len(f.Applies) == 0 }
 
 // Find is the function of record 0005, rules 4 and 5: it reads the wanted files and the state of
 // the bundle and says what is not applied yet. Nothing is stored (rule 4) and nothing is written. In
-// this version it knows one case: the first apply of a bundle that has one wanted test root of the
-// kind x509 and no history; a personal bundle whose wanted files pass is refused as not built. It returns
+// this version it knows two cases: the first apply of a bundle that has one wanted test root of the
+// kind x509 and no history (the change create), and the first apply of a personal bundle, whose wanted
+// key is adopted (the change adopt: see findAdoption). It returns
 // an error, and no Found, for a bundle that is in another state and for a wanted file that it cannot use. The order of the refusals is: a wanted file that fails its
 // check (exit code 1); a history that fails its own check (exit code 3); a history whose order cannot
 // be settled (exit code 1); an open attempt (exit code 3, [ReasonUnfinishedCeremony]); a bundle that
@@ -118,7 +119,7 @@ func (f *Found) Nothing() bool { return f == nil || len(f.Applies) == 0 }
 // are listed and counted before any is read, and when there are more than maxRootsRead of them none
 // is read: that bundle is refused as not built, at the place of that refusal, whatever the files hold. A
 // personal bundle is judged with the clock of [FindInput.Now]: when its wanted files fail their check it is
-// the first refusal, and when they pass it is refused as not built, with the personal case first.
+// the first refusal, and when they pass it has one change, the adoption of its key.
 func Find(ctx context.Context, in FindInput) (*Found, error) {
 	if ctx == nil {
 		return nil, errors.New("ceremony: there is no context")
@@ -129,7 +130,7 @@ func Find(ctx context.Context, in FindInput) (*Found, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	settings, rf, err := readWanted(ctx, in.FS, in.Now)
+	settings, rf, pf, err := readWanted(ctx, in.FS, in.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +153,9 @@ func Find(ctx context.Context, in FindInput) (*Found, error) {
 	requests, err := requestNames(in.FS)
 	if err != nil {
 		return nil, err
+	}
+	if settings.Personal {
+		return findAdoption(settings, rf, pf, st, requests)
 	}
 	found := &Found{Settings: settings, State: st}
 	for _, name := range requests {
@@ -182,22 +186,29 @@ func labelOf(i int) string { return string(rune('A' + i)) }
 // For a personal bundle the delegations and the cards are kept until the last step, which reads
 // want/openpgp.yaml when it exists and judges every file against the others ([wanted.CheckPersonal]) with the
 // time of now; a bundle that is not personal is judged by [wanted.CheckCompanyRoots] instead.
-func readWanted(ctx context.Context, fsys fsx.FS, now func() time.Time) (*wanted.Settings, rootFiles, error) {
+func readWanted(ctx context.Context, fsys fsx.FS, now func() time.Time) (*wanted.Settings, rootFiles, personalFiles, error) {
+	return readWantedClock(ctx, fsys, func(rootFiles) func() time.Time { return now })
+}
+
+// readWantedClock is [readWanted] that takes the clock of the check across the files from the root files that were read: a caller that judges the day of a
+// key against another time than the clock of its own (status, for a key that has ended) says which.
+func readWantedClock(ctx context.Context, fsys fsx.FS, clock func(rootFiles) func() time.Time) (*wanted.Settings, rootFiles, personalFiles, error) {
 	refused := func(err error) error {
 		return fmt.Errorf("a wanted file is refused, and nothing was written: %w", err)
 	}
+	none := personalFiles{}
 	settings, err := wanted.LoadSettings(fsys)
 	if err != nil {
-		return nil, rootFiles{}, refused(err)
+		return nil, rootFiles{}, none, refused(err)
 	}
 	names, err := wanted.ListRootNames(fsys)
 	if err != nil {
-		return nil, rootFiles{}, refused(err)
+		return nil, rootFiles{}, none, refused(err)
 	}
 	rf := rootFiles{names: names}
 	if len(names) <= maxRootsRead {
 		if rf.roots, err = wanted.LoadRoots(fsys, names); err != nil {
-			return nil, rootFiles{}, refused(err)
+			return nil, rootFiles{}, none, refused(err)
 		}
 	}
 	var delegations []*wanted.Delegation
@@ -207,46 +218,47 @@ func readWanted(ctx context.Context, fsys fsx.FS, now func() time.Time) (*wanted
 		err = wanted.CheckDelegations(fsys, settings)
 	}
 	if err != nil {
-		return nil, rootFiles{}, refused(err)
+		return nil, rootFiles{}, none, refused(err)
 	}
 	cardFiles, err := cards.Load(ctx, fsys)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, rootFiles{}, err
+			return nil, rootFiles{}, none, err
 		}
-		return nil, rootFiles{}, refused(err)
+		return nil, rootFiles{}, none, refused(err)
 	}
-	if err := checkAcross(fsys, settings, rf, delegations, cardFiles, now); err != nil {
-		return nil, rootFiles{}, refused(err)
+	userIDs, err := checkAcross(fsys, settings, rf, delegations, cardFiles, clock(rf))
+	if err != nil {
+		return nil, rootFiles{}, none, refused(err)
 	}
-	return settings, rf, nil
+	return settings, rf, personalFiles{delegations: delegations, userIDs: userIDs}, nil
 }
 
 // checkAcross judges the wanted files against each other once each has passed its own reader: for a personal
 // bundle the check of [wanted.CheckPersonal], with want/openpgp.yaml when it exists and the time of now, and for
 // a bundle that is not personal the refusal of the members that only a person's OpenPGP root has.
-func checkAcross(fsys fsx.FS, s *wanted.Settings, rf rootFiles, delegations []*wanted.Delegation, cardFiles []*wanted.Card, now func() time.Time) error {
+func checkAcross(fsys fsx.FS, s *wanted.Settings, rf rootFiles, delegations []*wanted.Delegation, cardFiles []*wanted.Card, now func() time.Time) (*wanted.UserIDs, error) {
 	if !s.Personal {
-		return wanted.CheckCompanyRoots(rf.roots)
+		return nil, wanted.CheckCompanyRoots(rf.roots)
 	}
 	if rf.unread() {
-		return &wanted.Error{Path: wanted.RootsDir, Msg: "a personal bundle has one root file, and this folder holds more than one"}
+		return nil, &wanted.Error{Path: wanted.RootsDir, Msg: "a personal bundle has one root file, and this folder holds more than one"}
 	}
 	userIDs, err := wanted.LoadUserIDs(fsys)
 	if errors.Is(err, fs.ErrNotExist) {
 		userIDs, err = nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	at, err := Env{Now: now}.now()
 	if err == nil && at.IsZero() {
 		err = errNoClock // a clock that gives the zero time is no clock
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return wanted.CheckPersonal(s, rf.roots, delegations, cardFiles, userIDs, at)
+	return userIDs, wanted.CheckPersonal(s, rf.roots, delegations, cardFiles, userIDs, at)
 }
 
 // inspect reads the history of the bundle once and returns its state, or the reason there is none: a
@@ -340,16 +352,16 @@ func refuseNotFirst(fsys fsx.FS, st *history.State) error {
 }
 
 // notBuilt refuses what the first apply of this version does not make, with a text that names the
-// file and what to do (exit code 1, [ErrNotBuilt]). The order is: a personal bundle, whose wanted files
-// passed their check (it is refused with a text of its own: adoption and the subkeys are built by later
-// parts); a root of the kind openpgp or ssh; a root that is not a test root; two roots of one kind. A
+// file and what to do (exit code 1, [ErrNotBuilt]). A personal bundle is not refused here: its key is
+// adopted (findAdoption). The order is: a root of the kind openpgp or ssh; a root that is not a test root; two roots of one kind. A
 // root of a kind that is not built is never left out silently: a label that was made without an OpenPGP
 // primary could never get one, because a label names a key and is not reused. A bundle of more root
 // files than Find reads (maxRootsRead) is refused first, from the names alone, because none of those
 // files was read.
 func notBuilt(s *wanted.Settings, rf rootFiles) error {
 	if s.Personal {
-		return fmt.Errorf("%w: a personal bundle (kind: personal in ritueel.yaml) passed the check of its wanted files; adoption and subkeys are built by later parts, so apply makes no plan and makes no key; nothing was written", ErrNotBuilt)
+		// A personal bundle is adopted (findAdoption), and what it holds beyond that is left out of the plan.
+		return nil
 	}
 	if rf.unread() {
 		path := func(name string) string { return jsonset.EscapeExact(wanted.RootsDir + "/" + name + ".yaml") }

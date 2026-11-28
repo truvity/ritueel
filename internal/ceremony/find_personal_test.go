@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -12,14 +13,15 @@ import (
 )
 
 // A personal bundle in Find: its wanted files are judged against each other with the clock of the command, and a
-// bundle whose files pass is refused as not built, with a text of its own and nothing written.
+// bundle whose files pass has one change, the adoption of its key, with the rest in leaves_out and nothing written.
 
 const (
 	pnRoot = "version: 1\nkind: openpgp\nencryption: true\nkeys:\n" +
 		"  - {label: A, role: adopted, fingerprint: \"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\", valid_until: \"2029-11-26\"}\n"
-	pnCard    = "version: 1\nserial: \"1234\"\nkind: day-to-day\napplications: [openpgp]\n"
-	pnSign    = "version: 1\ntype: openpgp-subkey\nroot: openpgp\ncapability: sign\ncard: day-ana\n"
-	pnRefusal = "a personal bundle (kind: personal in ritueel.yaml) passed the check of its wanted files; adoption and subkeys are built by later parts"
+	pnCard             = "version: 1\nserial: \"1234\"\nkind: day-to-day\napplications: [openpgp]\n"
+	pnSign             = "version: 1\ntype: openpgp-subkey\nroot: openpgp\ncapability: sign\ncard: day-ana\n"
+	pnDelegationReason = "the subkeys of a card are built by a later version of ritueel; an adoption runs alone (record 0007, rule 9)"
+	pnEncryptionReason = "an encryption subkey is built by a later version of ritueel; an adoption runs alone (record 0007, rule 9)"
 )
 
 var pnNow = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
@@ -44,21 +46,42 @@ func pnWith(extra map[string]string, drop ...string) map[string]string {
 	return files
 }
 
-func TestAPersonalBundleThatPassesItsWantedFilesIsRefusedAsNotBuilt(t *testing.T) {
-	for name, files := range map[string]map[string]string{
-		"all the files":      pnFiles(),
-		"the root only":      pnWith(nil, "want/cards/day-ana.yaml", "want/delegations/daily.yaml"),
-		"with further users": pnWith(map[string]string{"want/openpgp.yaml": "version: 1\nuser_ids:\n  - {name: Ada, address: ada@example.org}\n"}),
+func TestAPersonalBundleThatPassesItsWantedFilesAdoptsItsKey(t *testing.T) {
+	for name, tc := range map[string]struct {
+		files     map[string]string
+		leavesOut []ceremony.LeftOut
+		wanted    []string
+	}{
+		"all the files": {pnFiles(), []ceremony.LeftOut{{Object: "delegations/daily", Reason: pnDelegationReason}, {Object: "openpgp/encryption", Reason: pnEncryptionReason}},
+			[]string{"ritueel.yaml", "want/roots/openpgp.yaml"}},
+		"the root only": {pnWith(nil, "want/cards/day-ana.yaml", "want/delegations/daily.yaml"), []ceremony.LeftOut{{Object: "openpgp/encryption", Reason: pnEncryptionReason}},
+			[]string{"ritueel.yaml", "want/roots/openpgp.yaml"}},
+		"with further users": {pnWith(map[string]string{"want/openpgp.yaml": "version: 1\nuser_ids:\n  - {name: Ada, address: ada@example.org}\n"}),
+			[]ceremony.LeftOut{{Object: "delegations/daily", Reason: pnDelegationReason}, {Object: "openpgp/encryption", Reason: pnEncryptionReason}},
+			[]string{"ritueel.yaml", "want/openpgp.yaml", "want/roots/openpgp.yaml"}},
+		"with a request": {pnWith(map[string]string{"requests/acme/acme.csr": "x"}, "want/cards/day-ana.yaml", "want/delegations/daily.yaml"),
+			[]ceremony.LeftOut{{Object: "openpgp/encryption", Reason: pnEncryptionReason}, {Object: "requests/acme", Reason: pfLeftOutReason}},
+			[]string{"ritueel.yaml", "want/roots/openpgp.yaml"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := pfWrite(t, files)
+			dir := pfWrite(t, tc.files)
 			before := tree(t, dir)
 			f, err := pnFind(t, dir, func() time.Time { return pnNow })
-			if f != nil || pfKind(err) != "not-built" || !errors.Is(err, ceremony.ErrNotBuilt) {
+			if err != nil || f == nil || !f.Adopts() || f.Nothing() {
 				t.Fatalf("Find = %+v, %v (%s)", f, err, pfKind(err))
 			}
-			if !strings.Contains(err.Error(), pnRefusal) || !strings.HasSuffix(err.Error(), "nothing was written") || !pfPrintable(err.Error()) {
-				t.Errorf("the text: %v", err)
+			if want := []ceremony.Change{{Change: "adopt", Object: "openpgp/A"}}; !reflect.DeepEqual(f.Applies, want) {
+				t.Errorf("Applies = %+v, want %+v", f.Applies, want)
+			}
+			if !reflect.DeepEqual(f.LeavesOut, tc.leavesOut) {
+				t.Errorf("LeavesOut = %+v, want %+v", f.LeavesOut, tc.leavesOut)
+			}
+			var paths []string
+			for _, w := range f.Wanted {
+				paths = append(paths, w.Path)
+			}
+			if !reflect.DeepEqual(paths, tc.wanted) {
+				t.Errorf("Wanted = %v, want %v", paths, tc.wanted)
 			}
 			sameTree(t, "Find", before, tree(t, dir))
 		})
