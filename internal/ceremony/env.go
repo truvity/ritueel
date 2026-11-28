@@ -66,6 +66,12 @@ func (e Env) program() (buildinfo.Program, error) {
 	return buildinfo.Self()
 }
 
+// DescribeProgram describes the running program as the plan of a ceremony does: with self, or buildinfo.Self when self is nil, and a
+// panic of it is an error. A command that writes a file with the member ritueel calls it, so that every file fills the member one way.
+func DescribeProgram(self func() (buildinfo.Program, error)) (buildinfo.Program, error) {
+	return Env{Self: self}.program()
+}
+
 // safeProgram calls self and turns a panic of it into an error.
 func safeProgram(self func() (buildinfo.Program, error)) (p buildinfo.Program, err error) {
 	defer func() {

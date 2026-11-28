@@ -19,7 +19,7 @@ import (
 // The small functions of a run that the whole run reaches only by one road: the typed line, the
 // judgement of a saved plan against the state of the bundle, and the name of the trust set.
 
-func TestReadTypedLineTakesOneLineOfAtMostSixtyFourBytesWithItsLineFeed(t *testing.T) {
+func TestReadTypedLineTakesOneLineOfAtMostSixtyFourBytesNotCountingItsLineEnd(t *testing.T) {
 	cases := []struct {
 		name, in, want string
 		ok             bool
@@ -31,9 +31,12 @@ func TestReadTypedLineTakesOneLineOfAtMostSixtyFourBytesWithItsLineFeed(t *testi
 		{"two lines", "12345678\nabcdefgh\n", "12345678", true},
 		{"no line feed", "12345678", "", false},
 		{"nothing", "", "", false},
-		{"a line of exactly 64 bytes", strings.Repeat("a", 63) + "\n", strings.Repeat("a", 63), true},
-		{"a line of 65 bytes", strings.Repeat("a", 64) + "\n", "", false},
-		{"a line feed past 64 bytes", strings.Repeat("a", 100) + "\n", "", false},
+		{"a line of 63 bytes", strings.Repeat("a", 63) + "\n", strings.Repeat("a", 63), true},
+		{"a line of exactly 64 bytes, a whole digest", strings.Repeat("a", 64) + "\n", strings.Repeat("a", 64), true},
+		{"a line of 64 bytes with CRLF", strings.Repeat("a", 64) + "\r\n", strings.Repeat("a", 64), true},
+		{"a line of 65 bytes", strings.Repeat("a", 65) + "\n", "", false},
+		{"a line of 65 bytes with CRLF", strings.Repeat("a", 65) + "\r\n", "", false},
+		{"a line feed past the limit", strings.Repeat("a", 100) + "\n", "", false},
 		{"two carriage returns keep one", "ab\r\r\n", "ab\r", true},
 		{"a carriage return alone ends nothing", "ab\r", "", false},
 		{"a zero byte stays in the line", "a\x00b\n", "a\x00b", true},
@@ -63,7 +66,7 @@ func TestReadTypedLineTakesOneLineOfAtMostSixtyFourBytesWithItsLineFeed(t *testi
 			t.Errorf("= %q, %v", got, err)
 		}
 	})
-	t.Run("no more than 64 bytes are taken", func(t *testing.T) {
+	t.Run("no more than 64 bytes and a line ending are taken", func(t *testing.T) {
 		n := 0
 		_, err := readTypedLine(readerFunc(func(p []byte) (int, error) {
 			for i := range p {
@@ -72,7 +75,7 @@ func TestReadTypedLineTakesOneLineOfAtMostSixtyFourBytesWithItsLineFeed(t *testi
 			n += len(p)
 			return len(p), nil
 		}))
-		if err == nil || n > maxTypedLine {
+		if err == nil || n > maxTypedLine+typedLineEnd {
 			t.Errorf("err %v, %d bytes taken", err, n)
 		}
 	})

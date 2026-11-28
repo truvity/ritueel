@@ -22,8 +22,8 @@ func FuzzTypedConfirmation(f *testing.F) {
 	f.Fuzz(func(t *testing.T, in []byte) {
 		r := &countReader{r: bytes.NewReader(in)}
 		line, err := readTypedLine(r)
-		if r.n > maxTypedLine {
-			t.Fatalf("%d bytes were taken, the limit is %d", r.n, maxTypedLine)
+		if r.n > maxTypedLine+typedLineEnd {
+			t.Fatalf("%d bytes were taken, the limit is %d", r.n, maxTypedLine+typedLineEnd)
 		}
 		if err != nil {
 			if line != "" {
@@ -32,12 +32,12 @@ func FuzzTypedConfirmation(f *testing.F) {
 			return
 		}
 		head := in
-		if len(head) > maxTypedLine {
-			head = head[:maxTypedLine]
+		if len(head) > maxTypedLine+typedLineEnd {
+			head = head[:maxTypedLine+typedLineEnd]
 		}
 		i := bytes.IndexByte(head, '\n')
 		if i < 0 {
-			t.Fatalf("a line was read with no line feed in the first %d bytes: %q", maxTypedLine, line)
+			t.Fatalf("a line was read with no line feed in the first %d bytes: %q", maxTypedLine+typedLineEnd, line)
 		}
 		want := strings.TrimSuffix(string(head[:i]), "\r")
 		if line != want {

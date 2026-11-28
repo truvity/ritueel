@@ -17,9 +17,13 @@ const (
 	ConfirmedFlag = "flag"
 )
 
-// maxTypedLine is the most bytes that the typed confirmation reads: the eight characters, the line
-// ending, and room for a mistake. A line longer than this is not a confirmation (record 0005, rule 9).
+// maxTypedLine is the most bytes that the typed line may hold, not counting its line ending: the eight characters
+// and room for a mistake, so that a whole digest of 64 characters is a line that is judged and not a failure to read
+// one. A line longer than this is not a confirmation (record 0005, rule 9).
 const maxTypedLine = 64
+
+// typedLineEnd is the most bytes of the line ending that are read beyond the limit: a carriage return and a line feed.
+const typedLineEnd = 2
 
 // typedLength is the number of characters that a person types: the first eight of the digest.
 const typedLength = 8
@@ -47,7 +51,8 @@ func (c Confirm) by() string {
 // printed. It returns nil for a confirmation and [ErrNotConfirmed] for anything else, and prints the
 // reason on the console first, so a person sees why. It writes no file. A typed confirmation is read
 // only when standard input is a terminal (record 0005, rule 9; record 0010, rule 13): a line from a pipe
-// is not a person. The typed line is not printed again and is not kept.
+// is not a person. The typed line is not printed again. What confirmed the plan, the whole digest or the typed
+// line, is kept in the run for the make step of an adoption, which holds it to the plan again.
 func (r *run) confirm() error {
 	c := r.in.Confirm
 	out := r.in.Env.Out
@@ -57,7 +62,8 @@ func (r *run) confirm() error {
 			return ErrNotConfirmed
 		}
 		out.Err("confirmed with --confirm, the whole plan digest")
-		return nil
+		r.confirmedText = c.Digest
+		return r.stampConfirmed()
 	}
 	if !r.in.Env.InIsTerminal || r.in.Env.In == nil {
 		out.Err("not confirmed: standard input is not a terminal: a script passes --confirm DIGEST")
@@ -74,21 +80,25 @@ func (r *run) confirm() error {
 		return ErrNotConfirmed
 	}
 	out.Err("confirmed by typing the first %d characters of the plan digest", typedLength)
-	return nil
+	r.confirmedText = line
+	return r.stampConfirmed()
 }
 
-// readTypedLine reads one line of at most [maxTypedLine] bytes, the line ending included, from in and
-// returns it without its line feed and without the carriage return before it. A line that has no line
-// feed within the limit, an empty reader and a reader that fails are errors: a key press that is not a
-// line is not a confirmation.
+// readTypedLine reads one line of at most [maxTypedLine] bytes, not counting its line ending, from in and
+// returns it without its line feed and without the carriage return before it. At most [maxTypedLine] and
+// [typedLineEnd] bytes are taken from in. A line that has no line feed within them or is longer than the limit,
+// an empty reader and a reader that fails are errors: a key press that is not a line is not a confirmation.
 func readTypedLine(in io.Reader) (string, error) {
-	br := bufio.NewReaderSize(io.LimitReader(in, maxTypedLine), maxTypedLine)
+	br := bufio.NewReaderSize(io.LimitReader(in, maxTypedLine+typedLineEnd), maxTypedLine+typedLineEnd)
 	line, err := br.ReadString('\n')
 	if err != nil {
 		return "", errors.New("no whole line was read")
 	}
 	line = strings.TrimSuffix(line, "\n")
 	line = strings.TrimSuffix(line, "\r")
+	if len(line) > maxTypedLine {
+		return "", errors.New("the line is longer than the limit")
+	}
 	return line, nil
 }
 
@@ -105,4 +115,19 @@ func typedMatches(line, digest string) bool {
 		}
 	}
 	return strings.EqualFold(line, digest[:typedLength])
+}
+
+// stampConfirmed takes the time of the confirmation at the confirmation, for the run of an adoption, which asks for
+// passphrases after it and must not date the confirmation at the end of the prompts. The run of any other plan takes it
+// when it writes its plan folder, as before.
+func (r *run) stampConfirmed() error {
+	if r.adopt == nil {
+		return nil
+	}
+	now, err := r.in.Env.now()
+	if err != nil {
+		return err
+	}
+	r.confirmed = timeText(now)
+	return nil
 }
