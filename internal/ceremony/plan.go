@@ -42,8 +42,6 @@ const (
 	// legacyKeyFileSuffix ended the place of an X.509 key in the plans that earlier versions of ritueel made,
 	// after its label: the place was the name of a key file. It is read only to say that such a plan is old.
 	legacyKeyFileSuffix = ".x509.key.pem"
-	// maxVersionBytes is the most bytes of the version of the program in a plan.
-	maxVersionBytes = 128
 )
 
 // PlanBirth is one key to be born, as the member births of the plan lists it: the label, the
@@ -377,42 +375,9 @@ func (d *planDoc) check() (*PlanOut, error) {
 	}, nil
 }
 
-// checkProgram judges the member ritueel: a version of plain characters, a system and architecture
-// and a digest.
-func checkProgram(p buildinfo.Program) error {
-	if p.Version == "" || len(p.Version) > maxVersionBytes {
-		return errors.New("the version is empty or too long")
-	}
-	for i := 0; i < len(p.Version); i++ {
-		c := p.Version[i]
-		plain := c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '.' || c == '-' || c == '_' || c == '+'
-		if !plain {
-			return errors.New("the version has a character beyond letters, digits and . - _ +")
-		}
-	}
-	system, arch, ok := strings.Cut(p.OSArch, "/")
-	if !ok || !lowerWord(system) || !lowerWord(arch) {
-		return errors.New("os_arch is not <system>/<architecture>")
-	}
-	if !files.IsDigest(p.SHA256) {
-		return errors.New("sha256 is not a SHA-256 digest")
-	}
-	return nil
-}
-
-// lowerWord reports whether s is 1 to 32 lower-case letters and digits.
-func lowerWord(s string) bool {
-	if s == "" || len(s) > 32 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if (c < 'a' || c > 'z') && (c < '0' || c > '9') {
-			return false
-		}
-	}
-	return true
-}
+// checkProgram judges the member ritueel: the rule is the one of package buildinfo, which holds the type, so that a plan and a report
+// hold the member to one shape.
+func checkProgram(p buildinfo.Program) error { return p.Check() }
 
 // checkWanted judges the list of wanted files and returns the name of the root file: ritueel.yaml
 // and want/roots/NAME.yaml, in path order, each with a digest.
