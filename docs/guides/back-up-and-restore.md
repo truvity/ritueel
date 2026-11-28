@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-*Design phase. Only `ritueel check history` of the commands of this guide is built; the restore check `ritueel check restore`, `ritueel status` and the rest are planned. Read [The history](/learn/the-history/) first for what is kept, where, and why.*
+*Design phase. The commands `ritueel check restore` (for a copy of a person's own key directory) and `ritueel check history` are built; the other steps of this guide are not. Read [The history](/learn/the-history/) first for what is kept, where, and why.*
 
 ## What you start with
 
@@ -25,7 +25,7 @@ sidebar:
 
 ## Restore, as a drill
 
-0. **Run the check.** `ritueel check restore --expect-last DIGEST --allowed-signers FILE --revocation-dir DIR` does steps 1 to 4 below, compares the stored revocation signatures with their digests, and writes a report ([the check](/reference/drill/#the-restore-check)). The steps say what it does, so you can do each by hand once.
+0. **Run the check on a copy of a person's own key.** `ritueel check restore --key-dir COPY --expect-last DIGEST --accept-not-run 3 --dir BUNDLE` opens the copy of the key directory under its passphrase and checks the key file and the revocation files against the bundle ([the check](/reference/drill/#the-restore-check)). It writes one report into the bundle, `drills/<time>-restore.json`, and it does not check the cards, the cloud keys or the signed commits. The steps below say what a restore by hand does, so you can do each once.
 1. **Clone the bundle** on the clean machine from the remote, and verify the signed commits.
 2. **Verify the chain.** `ritueel check history`, then compare the end of the history with the note. Result: the history is whole.
 3. **List the state.** `ritueel status`. Result: the roots, the intermediates and what expires when.

@@ -45,7 +45,7 @@ It never prints a revocation signature to the terminal, the transcript, a log or
 
 ## What the bundle keeps
 
-The **digest** of each signature: the SHA-256 of the binary signature packet, so that the armoured file, the encrypted file and the binary packet all check against it. At birth the digests are in `root.json` as `revocations`, an object from reason to digest, and in the ceremony record as a list of `{ "label", "reason", "sha256" }`. A signature made later by `apply` adds its entry to the ceremony record of that ceremony, and `status` and the restore check read the full set from `root.json` and the ceremony records together.
+The **digest** of each signature: the SHA-256 of the binary signature packet, so that the armoured file, the encrypted file and the binary packet all check against it. At birth the digests are in `root.json` as `revocations`, an object from reason to digest, and in the ceremony record as a list of `{ "label", "reason", "sha256" }`. A signature made later by `apply` will add its entry to the ceremony record of that ceremony. The restore check reads the set from `root.json` and holds it to the ceremony record; `status` reads no revocation set.
 
 ## The removal authorisation
 
@@ -64,14 +64,14 @@ The same refusals apply (`revocation-dir`, `revocation-exists`), it is never pri
 
 ## Making one later, and checking one
 
-Not built: no command takes `--revocation-dir`, and `check material` does not exist.
+Not built: no command takes `--revocation-dir`, and `check material` does not exist. The restore check reads the revocation files of a copy of the key directory instead ([drills](/reference/drill/#the-restore-check)).
 
 | Command | Does | Needs a person |
 |---|---|---|
 | The reason in the wanted root file, then `ritueel apply --revocation-dir DIR` | A ceremony, with the plan, the confirmation and the ceremony record: signs one more revocation signature while the root key and its PIN still exist, and writes it as above. Proposed: it can also sign the removal authorisation again. | Yes |
 | `ritueel check material FILE` | Reads a stored file, armoured or binary, and prints only the verdict: well formed, type `0x20` and the reason, or a removal authorisation and its pin; the issuer; and whether its digest is the bundle's. It signs and writes nothing. | No |
 
-`check material` exits 0 when the file is a revocation signature of a primary, or a removal authorisation of a root key, in the bundle with the digest the bundle holds, and 3 with the code otherwise: `revocation-invalid` (not a revocation signature or removal authorisation, or one that does not verify), `revocation-mismatch` (a different digest), `reason-unknown`. A missing file is a refusal of the caller's, not a pass. The restore check runs it on every stored file ([drills](/reference/drill/#the-restore-check)).
+`check material` exits 0 when the file is a revocation signature of a primary, or a removal authorisation of a root key, in the bundle with the digest the bundle holds, and 3 with the code otherwise: `revocation-invalid` (not a revocation signature or removal authorisation, or one that does not verify), `revocation-mismatch` (a different digest), `reason-unknown`. A missing file is a refusal of the caller's, not a pass. The restore check holds each revocation file of a copy of the key directory to the same judgement, and the digest the bundle records ([drills](/reference/drill/#the-restore-check)).
 
 ## Using one
 
