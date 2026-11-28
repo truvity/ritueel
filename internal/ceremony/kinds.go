@@ -130,6 +130,8 @@ type MakeError struct {
 	// Reason says what is wrong, with the text of the cause after it.
 	Reason string
 	err    error
+	// plain is the reason without the text of the cause: the program's own words.
+	plain string
 }
 
 // Error says the step and the reason.
@@ -154,7 +156,7 @@ func makeErr(step string, cause error, format string, args ...any) *MakeError {
 	if t := causeText(cause); t != "" {
 		reason += ": " + t
 	}
-	return &MakeError{Step: step, Reason: reason, err: cause}
+	return &MakeError{Step: step, Reason: reason, err: cause, plain: fmt.Sprintf(format, args...)}
 }
 
 // guard calls fn and turns a panic of it into an error: a store, a key or a trace that panics is the
