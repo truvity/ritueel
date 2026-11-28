@@ -23,7 +23,7 @@ You want to sign commits and releases, and maybe log in, with a key that cannot 
 3. **Store the revocation files** apart from the key directory and from each other, as in [Revoke a key](/guides/revoke-a-key/). Result: you can revoke the primary key even if the key directory is lost.
 4. **Make the daily subkey on the card.** Write the wanted card file of your daily card with `ritueel want`, name that card in the `card` member of the delegation `daily`, then run `ritueel apply`. Read the plan, type the first eight characters of its digest, type the card's PIN at the terminal, and open the key file as in step 2. Result: a subkey born on the card, bound by the primary key for about 13 months, with the card's attestation recorded.
 5. **Use the certificate.** `gpg --import` the certificate file of the newest trust set, then follow [Sign git commits and tags](/guides/openpgp-sign-git/) or [An authentication subkey for SSH](/guides/openpgp-ssh-authentication/). Result: `gpg` signs with the card.
-6. **Back up.** Copy the key directory to the second drive and commit the bundle. Run [the restore drill](/guides/run-a-drill/). Result: you know the copy opens.
+6. **Back up.** Copy the key directory to the second drive and commit the bundle. Run `ritueel check restore` on each copy ([the check](/reference/drill/#the-restore-check)). Result: you know each copy opens.
 
 ## If you already have a primary
 
@@ -38,7 +38,7 @@ Run the plan on the offline system: ritueel cannot check which machine it is, an
 3. **Make the plan.** Run `ritueel --dir DIR apply --plan-only --import export.asc`. It opens no secret and asks for no passphrase. Result: the plan in words and its digest, and a plan folder under `history/`. If it is refused (exit code 3), the text and the reason say why ([the reasons](/reference/personal-openpgp/#the-plan-of-an-adoption)): change the wanted file, or fix the key in your own program and export it again.
 4. **Read the words.** Check that the fingerprint is yours, the new end of the key, what happens to each user ID (kept, new or retired), the signatures to be made, and what is left out. Certifications that other people made on your user IDs are left out of the new certificate; they stay in your own keyring and on the key servers. Result: you know what you are confirming. The plan is good for 24 hours; after that, make it again.
 5. **Run the plan.** Make an empty folder `KEYS` for the key directory on your offline place, outside the bundle. Run `ritueel --dir DIR apply history/<ceremony>/plan.json --import export.asc --key-dir KEYS`. Type the first eight characters of the digest, then the passphrase of the export if it is protected, then a new passphrase for the key file, of at least 15 characters, twice. A script gives the passphrases with `--passphrase-fd N` ([the flag](/reference/cli/#flags-every-ceremony-shares)). Result: the key file `A.openpgp.key.age` and one encrypted revocation file for each reason, `A.revocation.compromised.pgp.age` and `A.revocation.superseded.pgp.age`, in `KEYS`; in the bundle `roots/A/root.json`, the trust set `trust/1-<8 characters>/` with `<fingerprint>.pgp` and `<fingerprint>.asc`, and the ceremony record. The key file and the revocation files open with the same new passphrase: keep it in your password manager.
-6. **Keep the files.** Move the revocation files out of the key directory, each to a place apart from the key file and from the other one. Then copy the key directory, which now holds the key file only, to the second place. Result: the key is in two places, and you can revoke it even if both are lost. Commit the bundle.
+6. **Keep the files.** Copy the key directory, which holds the key file and the revocation files, to the second place, apart from your cards ([where revocation files are kept](/reference/revocation-material/#where-it-is-written)). The restore check needs the revocation files in the copy. Result: the key and each revocation file are in two places. Commit the bundle.
 7. **Check the history.** Run `ritueel --dir DIR check history`. Result: no finding.
 
 The `.asc` file in the trust set is your new public certificate. Nothing has published it, and `ritueel publish` is not built. Keep the original key in your own OpenPGP program, and keep the export file offline: it holds your secret key, and ritueel did not change it.
@@ -64,7 +64,7 @@ Adding a new user ID and retiring the old one is a ceremony, not a new key: the 
 
 - `gpg --list-keys` shows the primary key with the subkey, and `gpg --card-status` shows the subkey on the card.
 - Unplug the card and signing fails.
-- `ritueel check restore` passes.
+- `ritueel check restore` passes on each copy, which opens the key file and the two revocation files, with the steps that cannot run accepted by number.
 
 ## When something goes wrong
 
