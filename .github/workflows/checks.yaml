@@ -77,10 +77,11 @@ jobs:
   # devbox.json and devbox.lock, installed by a public action (not the shared setup action of the
   # other jobs). A pull request only restores the Go caches; go-cache.yaml saves them from `main`.
   # refresh-cli keeps the install action from saving its own cache from a pull request.
+  # The tests take about twenty minutes, most of it the real scrypt cost of sealed key files.
   go:
     name: go (format, vet, lint, modules, tests, static build)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
