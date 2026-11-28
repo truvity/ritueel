@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -649,6 +650,25 @@ func TestTheEscapeOfAUserIDGoesBackToItsBytesAndBadEscapesAreNone(t *testing.T) 
 	}
 }
 
+var bracket = regexp.MustCompile(`\w\(s\) [a-z]`)
+
+func TestNoTextOfAnAdoptionWritesAPluralInBrackets(t *testing.T) {
+	for _, f := range []string{"adopt_facts.go", "adopt_words.go", "adopt_types.go", "adopt_read.go", "adopt_import.go", "adopt_plan.go"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bracket.Match(b) {
+			t.Errorf("%s writes a plural in brackets", f)
+		}
+	}
+	for n, want := range map[int64]string{0: "0 signatures", 1: "1 signature", 2: "2 signatures"} {
+		if got := plural(n, "signature", "signatures"); got != want {
+			t.Errorf("plural(%d) = %q", n, got)
+		}
+	}
+}
+
 func TestACountedRevocationOfAUserIDIsNoWordThatRitueelCanSignOver(t *testing.T) {
 	// The person's own user ID has a valid revocation by the primary and, as its only certification, one that cannot be
 	// counted; the key has another user ID, signed later so that no key-wide comparison sees the claim.
@@ -710,5 +730,72 @@ func TestTheLimitsOfTheReaderAreInWordsWhereverTheirNamesStandInAnErrorText(t *t
 	}
 	if found < 15 {
 		t.Errorf("only %d texts with the name of a limit were read", found)
+	}
+}
+
+func TestNoCountIsFollowedByAVerbThatDoesNotAgreeWithIt(t *testing.T) {
+	// The verb follows the count through agree, so that no text holds "that claim" for a count that may be one.
+	fset := token.NewFileSet()
+	for _, name := range []string{"adopt_facts.go", "adopt_words.go", "adopt_read.go", "adopt_import.go"} {
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING && (strings.Contains(lit.Value, "that claim ") || strings.Contains(lit.Value, " of them carry")) {
+				t.Errorf("%s: %s", fset.Position(lit.Pos()), lit.Value)
+			}
+			return true
+		})
+	}
+	text := strings.Join(uncountedWordsFor(1), "\n")
+	if !strings.Contains(text, "1 signature that claims to be made by this key was not counted") || !strings.Contains(text, "it is older than") || !strings.Contains(text, "it stays out") {
+		t.Errorf("the words for one: %s", text)
+	}
+}
+
+// uncountedWordsFor are the lines of the words that say how many signatures were left out, for n of each kind.
+func uncountedWordsFor(n int64) []string {
+	p := &PlanOut{
+		Name: "n", SHA256: strings.Repeat("b", 64),
+		Adoption: &Adoption{
+			Label: "A", Fingerprint: strings.Repeat("a", 40), ValidUntil: "2029-11-26T00:00:00Z", EndBefore: "never", EndSourcesAgree: true, DirectKey: true, DirectEnd: "never", DirectUncounted: n,
+			Reasons: []string{"compromised", "superseded"}, UserIDs: []AdoptUserID{{Text: "x", SHA256: strings.Repeat("c", 64), Action: actionKeep, Primary: true, End: "never", Uncounted: n}},
+			Counts: AdoptCounts{UncountedClaims: n},
+		},
+	}
+	return p.Words()
+}
+
+func TestNoTextAPersonReadsStartsWithAPackageName(t *testing.T) {
+	// A text that starts with the name of a package of this module and a colon is the text of that package passed on. The
+	// texts of this file set are written for a person, so none starts that way, except the one prefix that is cut off.
+	dirs, err := os.ReadDir("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, d := range dirs {
+		if d.IsDir() {
+			names = append(names, regexp.QuoteMeta(d.Name()))
+		}
+	}
+	start := regexp.MustCompile(`^"(` + strings.Join(names, "|") + `): `)
+	fset := token.NewFileSet()
+	for _, name := range []string{"adopt_facts.go", "adopt_words.go", "adopt_read.go", "adopt_import.go", "adopt_find.go", "adopt_plan.go"} {
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING && start.MatchString(lit.Value) && lit.Value != `"openpgp: "` {
+				t.Errorf("%s: %s", fset.Position(lit.Pos()), lit.Value)
+			}
+			return true
+		})
+	}
+	// And the text of a refusal of the key directory is never passed on with its prefix.
+	if got := plainLimits(errText(errors.New("openpgp: a thing"))); got != "a thing" {
+		t.Errorf("errText: %q", got)
 	}
 }
