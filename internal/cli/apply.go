@@ -13,6 +13,8 @@ import (
 	"ritueel.id/ritueel/internal/ceremony/files"
 	"ritueel.id/ritueel/internal/fsx"
 	"ritueel.id/ritueel/internal/jsonset"
+	"ritueel.id/ritueel/internal/passfd"
+	"ritueel.id/ritueel/internal/prompt"
 )
 
 // The flags of apply.
@@ -30,8 +32,8 @@ const historyDir = "history"
 // no plan (Proposed: no page says what apply does with nothing to apply).
 const nothingToApply = "nothing to apply\n"
 
-// applySpec is the word apply. This version makes the first apply of a software test root, and plans the adoption of the key of a
-// person (--import FILE): apply
+// applySpec is the word apply. This version makes the first apply of a software test root, and the adoption of the key of a
+// person (--import FILE, with the passphrases typed at a terminal or given with --passphrase-fd N): apply
 // --plan-only finds what is wanted and not applied, writes the plan folder (plan.json and the exact
 // copies of the wanted files it used) and stops; apply runs the whole ceremony after the confirmation of
 // the person (the first eight characters of the plan digest, typed at a terminal) or of a script
@@ -39,7 +41,7 @@ const nothingToApply = "nothing to apply\n"
 var applySpec = spec{
 	name:      "apply",
 	usage:     "make the plan of the first apply of a test root, or of the adoption of a person's own key, and stop, or run it (PLAN is a saved plan)",
-	argsUsage: "--plan-only [--import FILE] [--key-dir DIR] | --key-dir DIR [--confirm DIGEST] [PLAN]",
+	argsUsage: "--plan-only [--import FILE] [--key-dir DIR] | --key-dir DIR [--import FILE] [--confirm DIGEST] [--passphrase-fd N] [PLAN]",
 	flags:     applyFlags,
 	run:       runApply,
 }
@@ -49,6 +51,7 @@ func applyFlags() []ucli.Flag {
 		&ucli.BoolFlag{Name: flagPlanOnly, Usage: "write the plan (history/CEREMONY/plan.json) and stop"},
 		&ucli.StringFlag{Name: flagKeyDir, Usage: "the folder `DIR` for the key files, outside the bundle and its work tree; it must exist and not have been used: no folder test-only-keys, no removal authorisation and no key file; a run needs it"},
 		&ucli.StringFlag{Name: flagImport, Usage: "the exported secret key `FILE` of the person's own OpenPGP key, for a personal bundle, in the plan and in the run: the plan reads its public facts only and asks for no passphrase; the run reads it again, asks for its passphrase if it is protected, keeps the key in a new encrypted key file, and never changes the file; its name and place are recorded nowhere"},
+		&ucli.StringFlag{Name: flagPassphraseFD, Usage: "the descriptor number `N` that gives the passphrases of an adoption to a script: two lines, the passphrase of the exported file (empty when it is not protected) and the new passphrase of the key file; it is read once and cannot be asked again; 0 is standard input and needs --confirm; without it the passphrases are typed at a terminal"},
 		&ucli.StringFlag{Name: flagConfirm, Usage: "confirm the plan from a script: the whole plan `DIGEST`, 64 lower-case hexadecimal digits; without it the person types the first eight characters at a terminal"},
 	}
 }
@@ -63,7 +66,7 @@ func applyFlags() []ucli.Flag {
 func runApply(ctx context.Context, c *Call) (*Result, error) {
 	// A flag that is given twice is a usage error and nothing is read: the library keeps the last value,
 	// so the first would be dropped without a word (check request does the same for --delegation).
-	for _, name := range []string{flagConfirm, flagImport, flagKeyDir, flagPlanOnly} {
+	for _, name := range []string{flagConfirm, flagImport, flagKeyDir, flagPlanOnly, flagPassphraseFD} {
 		if c.FlagCount(name) > 1 {
 			return nil, UsageError{Msg: "--" + name + " is given once"}
 		}
@@ -78,6 +81,9 @@ func runApply(ctx context.Context, c *Call) (*Result, error) {
 	}
 	if planOnly && c.FlagSet(flagConfirm) {
 		return nil, UsageError{Msg: "--plan-only makes a plan and asks for nothing; it does not take --confirm"}
+	}
+	if planOnly && c.FlagSet(flagPassphraseFD) {
+		return nil, UsageError{Msg: "--plan-only makes a plan and asks for no passphrase; it does not take --passphrase-fd"}
 	}
 	if saved {
 		if _, err := ceremony.CheckPlanPath(c.Args[0]); err != nil {
@@ -125,34 +131,38 @@ func runIn(ctx context.Context, c *Call, dir string, saved bool) (*Result, error
 	if c.FlagSet(flagConfirm) {
 		in.Confirm = ceremony.Confirm{Flag: true, Digest: c.FlagString(flagConfirm)}
 	}
+	var found *ceremony.Found
 	if saved {
 		if in.Plan, err = ceremony.ReadSavedPlan(w.FS, c.Args[0]); err != nil {
 			return nil, applyError(err)
 		}
-		if in.Plan.Adopts() {
-			return nil, personalNotBuilt()
-		}
-		if c.FlagSet(flagImport) {
-			return nil, UsageError{Msg: importNotPersonal}
-		}
-	} else {
-		found, err := ceremony.Find(ctx, ceremony.FindInput{FS: w.FS, Now: c.Env.Now})
+	} else if found, err = ceremony.Find(ctx, ceremony.FindInput{FS: w.FS, Now: c.Env.Now}); err != nil {
+		return nil, applyError(err)
+	}
+	adopts := (saved && in.Plan.Adopts()) || (!saved && found.Adopts())
+	switch {
+	case adopts:
+		clean, err := adoptionRunIn(c, dir, found, &in, env)
 		if err != nil {
 			return nil, applyError(err)
 		}
-		if found.Adopts() {
-			return nil, personalNotBuilt()
-		}
+		defer clean()
+	default:
 		if c.FlagSet(flagImport) {
 			return nil, UsageError{Msg: importNotPersonal}
 		}
-		if found.Nothing() {
-			return &Result{ExitCode: ExitOK, Text: nothingToApply}, nil
+		if c.FlagSet(flagPassphraseFD) {
+			return nil, UsageError{Msg: passphraseNotPersonal}
 		}
-		if in.Plan, err = ceremony.MakePlan(found, env); err != nil {
-			return nil, applyError(err)
+		if !saved {
+			if found.Nothing() {
+				return &Result{ExitCode: ExitOK, Text: nothingToApply}, nil
+			}
+			if in.Plan, err = ceremony.MakePlan(found, env); err != nil {
+				return nil, applyError(err)
+			}
+			in.Wanted = found.Wanted
 		}
-		in.Wanted = found.Wanted
 	}
 	done, err := ceremony.Run(ctx, in)
 	released = true
@@ -171,10 +181,73 @@ func runIn(ctx context.Context, c *Call, dir string, saved bool) (*Result, error
 	return resultOf(in.Plan, done), nil
 }
 
-// personalNotBuilt is the refusal of apply for a personal bundle that passed the check of its wanted files, until the command
-// plans and runs the adoption of its key. It is the refusal that Find gave before.
-func personalNotBuilt() error {
-	return applyError(fmt.Errorf("%w: a personal bundle (kind: personal in ritueel.yaml) passed the check of its wanted files; adoption and subkeys are built by later parts, so apply makes no plan and makes no key; nothing was written", ceremony.ErrNotBuilt))
+// passphraseNotPersonal is the usage error of --passphrase-fd for a plan that adopts no key.
+const passphraseNotPersonal = "--passphrase-fd is for an adoption, which asks for passphrases: this plan adopts no key"
+
+// adoptionRunIn fills the RunIn of an adoption and judges, before anything of the exported file is read, everything about the
+// command line and the input that can be judged: --import is given (the file is read again for the run, as it was for the plan),
+// the passphrases have a source (the descriptor of --passphrase-fd, which is not 0 unless --confirm is given because standard
+// input cannot then be typed at, or a terminal), and each is a usage error. Then it reads the exported file once, whole, into
+// the buffer of the RunIn; for a direct apply it makes the plan from it. The clean function that it returns clears the buffer
+// and closes the descriptor; the caller calls it on every path out.
+func adoptionRunIn(c *Call, dir string, found *ceremony.Found, in *ceremony.RunIn, env ceremony.Env) (func(), error) {
+	if !c.FlagSet(flagImport) {
+		return nil, UsageError{Msg: "this plan adopts a key: apply needs --import FILE, the secret key that your own OpenPGP program exported, the same file that the plan was made from"}
+	}
+	var input passfd.Input
+	var terminal prompt.Terminal
+	if c.FlagSet(flagPassphraseFD) {
+		value := c.FlagString(flagPassphraseFD)
+		if value == "0" && !c.FlagSet(flagConfirm) {
+			return nil, UsageError{Msg: "--passphrase-fd 0 reads the passphrases from standard input, which then cannot be typed at: give the confirmation with --confirm DIGEST"}
+		}
+		var err error
+		if input, err = ParsePassphraseFD(c.FlagCount(flagPassphraseFD), value, c.Env); err != nil {
+			return nil, err
+		}
+	} else {
+		if terminal = c.Env.Terminal; terminal == nil {
+			terminal = prompt.NewTerminal(c.Env.Stdin, c.Env.Stderr)
+		}
+		if !terminal.IsTerminal() {
+			return nil, UsageError{Msg: "this apply asks for passphrases, and standard input is not a terminal: run it at a terminal, or give the passphrases with --passphrase-fd N"}
+		}
+	}
+	clean := func() {
+		clear(in.Export)
+		if input != nil {
+			_ = input.Close()
+		}
+	}
+	data, err := ceremony.ReadExportFile(c.FlagString(flagImport), dir)
+	if err != nil {
+		clean()
+		var refused *ceremony.RefusedError
+		if errors.As(err, &refused) {
+			return nil, applyError(err)
+		}
+		return nil, fmt.Errorf("--import: %w", err)
+	}
+	in.Export = data
+	if found != nil {
+		plan, err := ceremony.MakeAdoptionPlan(found, data, env)
+		if err != nil {
+			clean()
+			return nil, applyError(err)
+		}
+		in.Plan, in.Wanted = plan, found.Wanted
+	}
+	if input != nil {
+		in.Passphrases, in.PassphrasesAgain = passfd.ForAdoption(input, in.Plan.Adoption.SecretProtected), false
+		return clean, nil
+	}
+	src, err := prompt.NewSource(terminal)
+	if err != nil {
+		clean()
+		return nil, applyError(err)
+	}
+	in.Passphrases, in.PassphrasesAgain = src, true
+	return clean, nil
 }
 
 // resultOf is the Result of a ceremony that ended well: the members ceremony, plan, record, artifacts,
@@ -192,7 +265,7 @@ func resultOf(plan *ceremony.PlanOut, done *ceremony.Done) *Result {
 		res.Artifacts = append(res.Artifacts, ArtifactRef{Path: a.Path, SHA256: a.SHA256})
 	}
 	for _, r := range done.Roots {
-		res.Roots = append(res.Roots, RootRef{Label: r.Label, Store: r.Store, Test: r.Test, X509SPKISHA256: r.X509SPKISHA256, NotAfter: r.NotAfter})
+		res.Roots = append(res.Roots, RootRef{Label: r.Label, Store: r.Store, Test: r.Test, X509SPKISHA256: r.X509SPKISHA256, OpenPGPFingerprint: r.OpenPGPFingerprint, NotAfter: r.NotAfter})
 	}
 	return res
 }

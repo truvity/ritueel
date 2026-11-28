@@ -130,8 +130,8 @@ type ArtifactRef struct {
 }
 
 // RootRef is one entry of Result.Roots (the member "roots" of docs/reference/cli.md). The member
-// "openpgp_fingerprint" is only for a bundle that has an OpenPGP root, which this version does not make,
-// so it is not written.
+// "x509_spki_sha256" is for an X.509 root key and is left out for an adopted OpenPGP key, whose member
+// "openpgp_fingerprint" is left out for an X.509 root key.
 type RootRef struct {
 	// Label is the label of the key.
 	Label string `json:"label"`
@@ -140,8 +140,10 @@ type RootRef struct {
 	// Test is true for a test root.
 	Test bool `json:"test"`
 	// X509SPKISHA256 is the pin of the key: the SHA-256 of its DER SubjectPublicKeyInfo.
-	X509SPKISHA256 string `json:"x509_spki_sha256"`
-	// NotAfter is when the root certificate of the key ends.
+	X509SPKISHA256 string `json:"x509_spki_sha256,omitempty"`
+	// OpenPGPFingerprint is the fingerprint of an adopted OpenPGP key.
+	OpenPGPFingerprint string `json:"openpgp_fingerprint,omitempty"`
+	// NotAfter is when the root certificate of the key ends, or the key of an adoption.
 	NotAfter string `json:"not_after"`
 }
 

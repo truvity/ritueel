@@ -211,6 +211,52 @@ func TestTheUsageErrorsOfImportWriteNothing(t *testing.T) {
 	}
 }
 
+// apply without --plan-only and apply PLAN of an adoption are usage errors while the file or the passphrases are missing:
+// they write nothing, read nothing of the exported file and do not say that anything was applied.
+func TestApplyOfAnAdoptionWithoutItsFileOrItsPassphrasesIsAUsageErrorAndDoesNotSayThatAnythingWasApplied(t *testing.T) {
+	k, dir := aiKey(t)
+	file := aiExport(t, "key.gpg", k.File)
+	if r := apPlanOnly(t, apClock, dir, "--import", file); r.code != ExitOK {
+		t.Fatalf("the plan: %q", r.stderr)
+	}
+	keys := apKeys(t)
+	plan := "history/" + apName + "/plan.json"
+	for name, args := range map[string][]string{
+		"apply with a key directory":               {"apply", "--key-dir", keys},
+		"apply with the key and a key directory":   {"apply", "--key-dir", keys, "--import", file},
+		"apply the saved plan":                     {"apply", plan, "--key-dir", keys},
+		"apply the saved plan with a confirmation": {"apply", plan, "--key-dir", keys, "--confirm", strings.Repeat("0", 64)},
+	} {
+		for _, output := range []string{"text", "json"} {
+			t.Run(name+"/"+output, func(t *testing.T) {
+				before, keysBefore := crqSnapshot(t, dir), crqSnapshot(t, keys)
+				a := append([]string{"--dir", dir}, args...)
+				if output == "json" {
+					a = append([]string{"--output", "json"}, a...)
+				}
+				r := apRun(t, apClock, a...)
+				if r.code != ExitUsage {
+					t.Fatalf("(%d, %q, %q)", int(r.code), r.stdout, r.stderr)
+				}
+				out := r.stdout + r.stderr
+				for _, bad := range []string{"applied", "recorded", "keys were made", "signed the", "the ceremony " + apName + " is"} {
+					if strings.Contains(out, bad) {
+						t.Errorf("the output says %q: %q", bad, out)
+					}
+				}
+				if output == "json" && r.stdout != "" {
+					obj := apObject(t, r.stdout)
+					if obj["outcome"] == "done" {
+						t.Errorf("the object says done: %v", obj)
+					}
+				}
+				crqSame(t, "the command", before, crqSnapshot(t, dir))
+				crqSame(t, "the key directory", keysBefore, crqSnapshot(t, keys))
+			})
+		}
+	}
+}
+
 // A name that the path rule refuses is a failure with fixed words: it says what the rule is, and it holds neither the
 // name nor the folder of the file.
 func TestAnExportWithANameThatThePathRuleRefusesIsAFailureThatSaysTheRuleAndNotTheName(t *testing.T) {

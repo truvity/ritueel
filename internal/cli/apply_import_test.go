@@ -263,6 +263,24 @@ func TestApplyWithAFileThatCannotBeReadIsAFailureAndWritesNothing(t *testing.T) 
 	}
 }
 
+func TestApplyOfASavedPlanOfAnAdoptionWithNoTerminalAndNoDescriptorIsAUsageErrorBeforeAnythingIsRead(t *testing.T) {
+	k, dir := aiKey(t)
+	file := aiExport(t, "key.gpg", k.File)
+	if r := apPlanOnly(t, apClock, dir, "--import", file); r.code != ExitOK {
+		t.Fatalf("the plan: (%d, %q)", int(r.code), r.stderr)
+	}
+	keys := apKeys(t)
+	before := crqSnapshot(t, dir)
+	r := apRun(t, apClock, "--dir", dir, "apply", "history/"+apName+"/plan.json", "--key-dir", keys, "--import", file)
+	if r.code != ExitUsage || !strings.Contains(r.stderr, "standard input is not a terminal: run it at a terminal, or give the passphrases with --passphrase-fd N") {
+		t.Errorf("(%d, %q, %q)", int(r.code), r.stdout, r.stderr)
+	}
+	crqSame(t, "apply", before, crqSnapshot(t, dir))
+	if ents, err := os.ReadDir(keys); err != nil || len(ents) != 0 {
+		t.Errorf("the key directory holds %d entries: %v", len(ents), err)
+	}
+}
+
 func TestApplyWithAKeyFileInsideTheBundleIsRefusedAndWritesNothing(t *testing.T) {
 	k, dir := aiKey(t)
 	inside := aiExportIn(t, filepath.Join(dir, "keys-here"), "key.gpg", k.File)

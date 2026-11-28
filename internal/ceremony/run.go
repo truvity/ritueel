@@ -170,9 +170,14 @@ type run struct {
 	// confirmedText is what confirmed the plan: the whole digest (--confirm) or the characters that were typed.
 	confirmedText string
 	// adopt is what the run of an adoption holds before its attempt (see [run.prepareAdoption]).
-	adopt   *adoptionPrep
+	adopt *adoptionPrep
+	// ad is what the run of an adoption knows it wrote after its attempt, for the words of a stop.
+	ad      *adoptProgress
 	started string // the time of the attempt
 	phase   phase
+	// recordsBefore is the number of ceremony records that the last judgement of the state found: the history that the run ends is that many
+	// records and the new one.
+	recordsBefore int
 }
 
 // phase is what a stop leaves on disk, in the order of the writes.
@@ -193,7 +198,7 @@ const (
 )
 
 // Run is the whole of one ceremony after the refusals of the command line, for the first apply of a
-// software test root, in the order of docs/reference/ceremony-record.md, "The order of writes"
+// software test root (the plan of an adoption goes to [run.runAdoption], which has its own order of writes), in the order of docs/reference/ceremony-record.md, "The order of writes"
 // (record 0005, rules 9 to 13):
 //
 //  1. Preflight, no write: the history of the bundle is read ([history.Inspect]); an open attempt is
@@ -231,6 +236,9 @@ func Run(ctx context.Context, in RunIn) (*Done, error) {
 			_ = r.store.Close()
 		}
 	}()
+	if adoptsByItsBytes(in.Plan) {
+		return r.runAdoption()
+	}
 	if err := r.begin(); err != nil {
 		return nil, err
 	}
@@ -253,6 +261,17 @@ func Run(ctx context.Context, in RunIn) (*Done, error) {
 		return nil, err
 	}
 	return r.ceremony()
+}
+
+// adoptsByItsBytes says whether the plan is the plan of an adoption, as its own bytes read: the run of an adoption is
+// [run.runAdoption], and any other plan goes the way of the first apply of a test root. A plan that cannot be read is not
+// one: the run of the first apply refuses it with its own words.
+func adoptsByItsBytes(p *PlanOut) bool {
+	if p == nil || len(p.JSON) == 0 {
+		return false
+	}
+	own, err := ReadPlanOut(p.JSON)
+	return err == nil && own.Adopts()
 }
 
 // begin judges the input that needs no file.
@@ -375,6 +394,7 @@ func (r *run) judgeState() error {
 	if err := refuseNotFirst(fsys, st); err != nil {
 		return err
 	}
+	r.recordsBefore = st.Records
 	if r.in.Saved {
 		if err := refuseUsedPlan(fsys, r.plan.Name); err != nil {
 			return err
@@ -547,6 +567,11 @@ func (r *run) writeFolder() error {
 		}
 		// A failed write may have left the folder with some of its files.
 		r.phase = phasePlanned
+		if r.adopt != nil {
+			// the stop of an adoption has the words and the cause rule of the other stops of its run
+			r.ad = &adoptProgress{}
+			return r.adoptStop(StepWritePlan, err)
+		}
 		return r.stop("write-plan", err)
 	}
 	r.phase = phasePlanned

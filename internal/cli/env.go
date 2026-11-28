@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"ritueel.id/ritueel/internal/buildinfo"
+	"ritueel.id/ritueel/internal/prompt"
 )
 
 // Env is everything a run needs from the outside: the three streams, the build information
@@ -22,6 +23,9 @@ type Env struct {
 	// (record 0005, rule 9; record 0010, rule 13); the zero value is false, so a run that was not told
 	// that a person is there asks for --confirm.
 	StdinIsTerminal bool
+	// Terminal is where the passphrases of an adoption are asked for when --passphrase-fd is not given. Nil means the
+	// terminal of Stdin, which is a terminal only when Stdin is the file of one; a test puts a terminal of its own here.
+	Terminal prompt.Terminal
 }
 
 // withDefaults returns the Env with every nil stream replaced, so that the command line
