@@ -174,9 +174,10 @@ type checker struct {
 	closed     map[string]struct{} // ceremony folders that a closing record names in closes.ceremony
 	setNames   []string            // the trust sets, in order of name
 	sets       map[string]bool
-	listed     map[string]*anchorWant // trust sets that a record lists
-	closedPlan map[string]closedPlan  // closed ceremony -> its plan's end, read once
-	lowest     int64                  // the lowest trust number of the sets; -1 when none; see lowestSet
+	listed     map[string]*anchorWant   // trust sets that a record lists
+	personal   map[string]*personalWant // the certificate that a record lists for a trust set, for a set with no root list
+	closedPlan map[string]closedPlan    // closed ceremony -> its plan's end, read once
+	lowest     int64                    // the lowest trust number of the sets; -1 when none; see lowestSet
 	lowestDone bool
 	unfinished map[string]string // trust sets of an unfinished ceremony -> the end its plan names
 	onChain    map[string]bool   // digests of the records on the chain
@@ -243,6 +244,7 @@ func runCheck(ctx context.Context, fsys fsx.FS, lim limits, keep bool) (*checker
 		byDigest:   map[string]int{},
 		sets:       map[string]bool{},
 		listed:     map[string]*anchorWant{},
+		personal:   map[string]*personalWant{},
 		closedPlan: map[string]closedPlan{},
 		unfinished: map[string]string{},
 		onChain:    map[string]bool{},
@@ -579,6 +581,7 @@ func (ck *checker) listedFiles(info *recInfo, rec *files.Record) error {
 			if err := ck.noteListed(name, info.prev, rec); err != nil {
 				return err
 			}
+			ck.notePersonal(name, a, rec.TrustSequence, rec.Root)
 		}
 	}
 	if rec.Command == files.CommandApply {
@@ -1010,6 +1013,7 @@ func keyOf(e rootEntry) (k rootKey, ok bool) {
 // lists it, no open attempt) is reported as unlisted already; a list without an anchor in it is
 // a second finding unless it is in the set with the lowest trust number (see [checker.judgeAnchor]).
 func (ck *checker) anchors() error {
+	var noList []string
 	for _, name := range ck.setNames {
 		path := "trust/" + name + "/root-list.json"
 		var anchor *anchorOf
@@ -1028,7 +1032,10 @@ func (ck *checker) anchors() error {
 		}
 		switch st.kind {
 		case standMissing:
-			continue // a personal bundle's set has no root list (record 0006, rule 12)
+			// A personal bundle's set has no root list (record 0006, rule 12): it is judged as a personal set, when every
+			// set has been looked at, since a personal set stands only in a bundle where no set has a root list.
+			noList = append(noList, name)
+			continue
 		case standNotFile:
 			ck.col.add(AnchorUnknown, path, "the root list cannot be read: "+st.why)
 			ck.rootLists = append(ck.rootLists, setList{set: name})
@@ -1061,6 +1068,11 @@ func (ck *checker) anchors() error {
 		}
 		if why != "" {
 			ck.col.add(AnchorUnknown, path, why)
+		}
+	}
+	for _, name := range noList {
+		if err := ck.noRootList(name); err != nil {
+			return err
 		}
 	}
 	return nil

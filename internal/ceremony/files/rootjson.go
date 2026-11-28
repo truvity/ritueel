@@ -24,15 +24,17 @@ const (
 // RootJSON is roots/<label>/root.json, version 1: the facts of one root key, written once by the
 // ceremony that makes the key and never changed (record 0006, rule 31). It holds the members of the
 // table of "`root.json`" in docs/reference/bundle.md that this version writes: version, label, store,
-// test, created_at, x509_spki_sha256, openpgp_fingerprint, openpgp_created, revocations and
-// removal_sha256. The members adopted, store_ref, vouched_by and vouches are written by later
+// test, created_at, x509_spki_sha256, openpgp_fingerprint, openpgp_created, revocations,
+// removal_sha256 and adopted. The members store_ref, vouched_by and vouches are written by later
 // parts, and this reader refuses them as unknown members until the part that writes one gives it a
 // typed shape: a reader of exactly what is written, and nothing else, accepts nothing that no
 // writer makes.
 //
 // [ReadRootJSON] requires version, label, store and created_at, and at least one key: an X.509 pin,
 // or an OpenPGP fingerprint with its creation time. A root key with a primary has revocations, and
-// only such a root key has (record 0007, rule 21).
+// only such a root key has (record 0007, rule 21). An adopted root key (record 0008, rule 5) is a
+// software key with an OpenPGP fingerprint, its creation time and its revocations, and has no test
+// member, no X.509 pin and no removal authorisation.
 type RootJSON struct {
 	// Version is 1.
 	Version int64 `json:"version"`
@@ -61,6 +63,10 @@ type RootJSON struct {
 	// RemovalSHA256 is the SHA-256 of the key's removal authorisation, as stored: the digest of its
 	// text.
 	RemovalSHA256 string `json:"removal_sha256,omitempty"`
+	// Adopted is true for a root key that was a person's own OpenPGP key before the ceremony and was
+	// taken in by it; the member is left out for a key that is not, and a file that says false is
+	// not in the canonical form that ritueel writes.
+	Adopted bool `json:"adopted,omitempty"`
 }
 
 // rootJSONNoEmpty are the optional members of a root.json that are left out rather than written as an
@@ -141,6 +147,28 @@ func (r *RootJSON) validate() error {
 	}
 	if r.X509SPKISHA256 == "" && r.OpenPGPFingerprint == "" {
 		return formatError(c.what, "x509_spki_sha256", "is required and missing: a root key has an X.509 pin or an OpenPGP fingerprint")
+	}
+	if r.Adopted {
+		return r.validateAdopted(c)
+	}
+	return nil
+}
+
+// validateAdopted holds an adopted root key to its one shape: a software key that has an OpenPGP
+// fingerprint (with its creation time and its revocations, which validate judged) and nothing of a
+// root key that was made by a ceremony: no test member, no X.509 pin, no removal authorisation.
+func (r *RootJSON) validateAdopted(c checker) error {
+	switch {
+	case r.Store != StoreSoftware:
+		return formatError(c.what, "adopted", "stands with the store software only")
+	case r.OpenPGPFingerprint == "":
+		return formatError(c.what, "adopted", "stands with openpgp_fingerprint")
+	case r.Test:
+		return formatError(c.what, "adopted", "does not stand with test")
+	case r.X509SPKISHA256 != "":
+		return formatError(c.what, "adopted", "does not stand with x509_spki_sha256")
+	case r.RemovalSHA256 != "":
+		return formatError(c.what, "adopted", "does not stand with removal_sha256")
 	}
 	return nil
 }

@@ -689,15 +689,14 @@ func TestStateNewestListed(t *testing.T) {
 			t.Errorf("NewestListed %s, Newest %s", in.State.NewestListed.Name, in.State.Newest.Name)
 		}
 	})
-	t.Run("the last record lists no root list: the one before it is the newest listed", func(t *testing.T) {
+	t.Run("the last record lists a personal set in a bundle with root lists: no state", func(t *testing.T) {
+		// This was a set with no root list that stood for a personal set. A personal set stands only in a personal bundle, so the
+		// bundle has a failing finding and no state.
 		b := numbered(t, false, 2)
-		b.apply(func(r *rec) {
-			delete(r.artifacts, "trust/"+r.set+"/root-list.json")
-			r.refresh()
-		})
-		st := b.inspectAdditions().State
-		if st.NewestListed.Name != setN(2) || st.Newest.Name != setN(2) {
-			t.Errorf("NewestListed %s, Newest %s", st.NewestListed.Name, st.Newest.Name)
+		b.apply(personalSet(t, 0, 3))
+		in := b.inspectAdditions()
+		if in.State != nil || !slices.Contains(in.Report.Reasons(), PersonalSetInvalid) {
+			t.Errorf("State %v, reasons %v", in.State, in.Report.Reasons())
 		}
 	})
 	t.Run("a set that only a closing record lists", func(t *testing.T) {
