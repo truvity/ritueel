@@ -399,3 +399,75 @@ func TestQAReadForeignCertificatePermutedBlocksAreKept(t *testing.T) {
 	}
 	t.Logf("the order of the user ID blocks of an accepted certificate is the input's: a permutation of blocks is a fixpoint, and the snapshot is the same")
 }
+
+// The wrong door: an export to the reader of certificates, a certificate to the reader of exports, the secret of a
+// key that was read from a certificate.
+func TestQAReadForeignCertificateWrongDoor(t *testing.T) {
+	fkEachBase(t, func(t *testing.T, b *fkBase) {
+		export := fkRead(t, b.plain)
+		cert := export.Certificate()
+		for name, in := range map[string][]byte{
+			"an export":                      b.plain,
+			"a protected export":             b.file(t, fkProt{Pass: fkPass}),
+			"an armoured export":             fkArmourKey(t, b.plain),
+			"an armoured certificate":        fkArmour(t, cert, "PGP PUBLIC KEY BLOCK", nil),
+			"the rich export":                fkRichOf(t, b, false, true).file,
+			"a certificate and then secrets": append(bytes.Clone(cert), b.plain...),
+		} {
+			if k, err := qaReadCert(in); k != nil || err == nil {
+				t.Errorf("%s: read by ReadForeignCertificate: %v", name, err)
+			} else {
+				if !errors.Is(err, openpgp.ErrForeignKey) {
+					t.Errorf("%s: %v is not an ErrForeignKey", name, err)
+				}
+				fkCheckText(t, name, err, b)
+			}
+		}
+		// the export is refused by name: it holds a secret key packet
+		if _, err := qaReadCert(b.plain); !errors.Is(err, openpgp.ErrAdoptedCertificate) {
+			t.Errorf("an export: %v", err)
+		}
+		// a certificate is no export
+		for name, in := range map[string][]byte{"a certificate": cert, "an armoured certificate": fkArmour(t, cert, "PGP PUBLIC KEY BLOCK", nil), "an armoured certificate as a private block": fkArmourKey(t, cert)} {
+			k, err := openpgp.ReadForeignKey(in)
+			if k != nil || err == nil || !errors.Is(err, openpgp.ErrForeignKey) {
+				t.Errorf("%s: read by ReadForeignKey: %v", name, err)
+				continue
+			}
+			fkCheckText(t, name, err, b)
+		}
+		if _, err := openpgp.ReadForeignKey(cert); !errors.Is(err, openpgp.ErrForeignNoSecret) {
+			t.Errorf("a certificate to ReadForeignKey: %v", err)
+		}
+		// the secret of a key read from a certificate: a named refusal, for every passphrase, before and after a wipe
+		k, err := qaReadCert(cert)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, pass := range [][]byte{nil, []byte(fkPass), bytes.Repeat([]byte("x"), openpgp.MaxForeignPassphraseBytes+1)} {
+			s, err := k.OpenSecret(pass)
+			if s != nil || !errors.Is(err, openpgp.ErrParams) || errors.Is(err, openpgp.ErrForeignKey) {
+				t.Errorf("OpenSecret(%d bytes) of a certificate: %v, %v", len(pass), s, err)
+			}
+			fkCheckText(t, "OpenSecret", err, b)
+		}
+		k.Wipe()
+		k.Wipe()
+		if s, err := k.OpenSecret(nil); s != nil || !errors.Is(err, openpgp.ErrParams) {
+			t.Errorf("OpenSecret after a wipe: %v, %v", s, err)
+		}
+		if !bytes.Equal(k.Certificate(), cert) {
+			t.Error("a wipe changed the certificate")
+		}
+		// the key of a certificate still makes an issuer with the secret from the export
+		sec, err := export.OpenSecret(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sec.Wipe()
+		k2, _ := qaReadCert(cert)
+		if _, err := openpgp.NewAdoptedIssuer(k2, sec.Signer()); err != nil {
+			t.Errorf("the issuer of a key read from a certificate: %v", err)
+		}
+	})
+}

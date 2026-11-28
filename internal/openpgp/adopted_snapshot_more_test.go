@@ -266,6 +266,78 @@ func qaScramble(v reflect.Value, deep int) {
 	}
 }
 
+// What a caller does to the view of a key, field by field, changes nothing of the snapshot, for a key read from
+// an export and for one read from a certificate; and what a caller does to the bytes it gave changes nothing
+// either.
+func TestQASnapshotIsNotReachedByTheView(t *testing.T) {
+	fkEachBase(t, func(t *testing.T, b *fkBase) {
+		for _, shape := range []string{"rich", "plain"} {
+			file := b.plain
+			if shape == "rich" {
+				file = fkRichOf(t, b, false, true).file
+			}
+			for _, door := range []string{"export", "certificate"} {
+				input := bytes.Clone(file)
+				var k *openpgp.ForeignKey
+				var err error
+				if door == "export" {
+					k, err = openpgp.ReadForeignKey(input)
+				} else {
+					input = fkRead(t, file).Certificate()
+					k, err = qaReadCert(input)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				ref := fkRead(t, file)
+				if door == "certificate" {
+					ref, _ = qaReadCert(ref.Certificate())
+				}
+				want := openpgp.SnapshotOf(ref)
+				if !reflect.DeepEqual(want, openpgp.SnapshotOf(k)) {
+					t.Fatalf("%s: two reads of one input give two snapshots", door)
+				}
+				// the rich file holds a key revocation: no issuer is made of it
+				var a *openpgp.AdoptedIssuer
+				if !openpgp.SnapshotKey(k).Revoked {
+					if a, err = openpgp.NewAdoptedIssuer(k, fkStdSigner(t, b)); err != nil {
+						t.Fatalf("%s: %v", door, err)
+					}
+				}
+				// the bytes that the caller gave
+				clear(input)
+				if !reflect.DeepEqual(want, openpgp.SnapshotOf(k)) {
+					t.Errorf("%s: clearing the input changed the snapshot", door)
+				}
+				// the view, in place and then emptied; the copy of the certificate that the key hands out
+				for _, deep := range []int{1, 2} {
+					qaScramble(reflect.ValueOf(k), deep)
+					c := k.Certificate()
+					clear(c)
+					if !reflect.DeepEqual(want, openpgp.SnapshotOf(k)) {
+						t.Errorf("%s: scrambling the view (pass %d) changed the snapshot", door, deep)
+					}
+				}
+				// the snapshot is what the issuer signs with: the view of a scrambled key is nothing to it
+				if a == nil {
+					continue
+				}
+				at := fkEpoch.Add(24 * time.Hour)
+				dks, err := openpgp.DirectKeySignatureFor(nil, a, at)
+				if err != nil {
+					t.Fatalf("%s: %v", door, err)
+				}
+				m := qaNew(t, b)
+				m.check(t, dks, 0x1F, at, m.keyData())
+				// a key whose view was scrambled still makes an issuer
+				if _, err := openpgp.NewAdoptedIssuer(k, fkStdSigner(t, b)); err != nil {
+					t.Errorf("%s: an issuer of a key whose view was scrambled: %v", door, err)
+				}
+			}
+		}
+	})
+}
+
 // The critical bit is not carried: a preference that a later signature repeats is advice, and a reader that
 // does not know its type should skip it, not refuse the signature.
 func TestQASnapshotDropsTheCriticalBitOfWhatItCarries(t *testing.T) {
