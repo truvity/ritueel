@@ -47,6 +47,16 @@ type ArtifactError struct {
 	Member string
 	// Reason says what is wrong.
 	Reason string
+	// err is the cause, which a check keeps for errors.Is and errors.As and does not show in the text.
+	err error
+}
+
+// Unwrap returns the cause, when the check kept one.
+func (e *ArtifactError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.err
 }
 
 // Error says the artifact, the member and the reason.
@@ -65,6 +75,14 @@ func artifactErr(artifact, member, format string, args ...any) *ArtifactError {
 		Member:   jsonset.Escape(member),
 		Reason:   jsonset.Escape(fmt.Sprintf(format, args...)),
 	}
+}
+
+// artifactCause is artifactErr for a fault that has a cause in another package: the text is the fixed words alone, and
+// the cause stays reachable with errors.Is and errors.As.
+func artifactCause(artifact, member string, cause error, format string, args ...any) *ArtifactError {
+	e := artifactErr(artifact, member, format, args...)
+	e.err = cause
+	return e
 }
 
 // The identifiers that the checks compare with. They are written here from the pages and are not

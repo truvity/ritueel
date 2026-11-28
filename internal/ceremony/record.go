@@ -276,7 +276,9 @@ type recordReader struct {
 	pins map[string]string
 	// selfKeys holds, for each label that the plan gives a signature of the kind
 	// primary-self-signature, the key of the line of signatures.jsonl for it: the fingerprint of the
-	// primary that signed. It is filled by signatures, from the bytes that were read.
+	// primary that signed. The label is the subject of the signature up to a slash, since the subject
+	// of a signature on a user ID is <label>/user-id-<k>; one label has one key. It is filled by
+	// signatures, from the bytes that were read.
 	selfKeys map[string]string
 	// rootJSONs holds the bytes of each root.json among the artifacts, by label. It is filled by
 	// artifacts, from the bytes that were read, so that a file is read once.
@@ -548,6 +550,7 @@ func (r *recordReader) signatures(p *files.Plan, lines [][]byte) ([]any, error) 
 	}
 	out := make([]any, 0, len(p.Signatures))
 	r.selfKeys = make(map[string]string)
+	subjects := make(map[string]bool)
 	for i, raw := range lines {
 		l, err := files.ReadSignatureLine(raw)
 		if err != nil {
@@ -565,10 +568,17 @@ func (r *recordReader) signatures(p *files.Plan, lines [][]byte) ([]any, error) 
 		}
 		if l.Kind == files.KindPrimarySelfSignature {
 			subject, _ := planned["subject"].(string)
-			if _, twice := r.selfKeys[subject]; twice || subject == "" {
+			if subject == "" || subjects[subject] {
 				return nil, r.mismatch("signature %d: the plan gives no single subject for a self-signature of a primary", i+1)
 			}
-			r.selfKeys[subject] = l.Key
+			subjects[subject] = true
+			// The key is held by the label: the subject of a signature on a user ID is the label, a slash and
+			// the place of the user ID, so that an adoption has several self-signatures for one label.
+			label, _, _ := strings.Cut(subject, "/")
+			if key, has := r.selfKeys[label]; has && key != l.Key {
+				return nil, r.mismatch("signature %d: the self-signatures of one key are not all made by one key", i+1)
+			}
+			r.selfKeys[label] = l.Key
 		}
 		m := maps.Clone(planned)
 		if key, has := m["key"]; has {
