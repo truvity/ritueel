@@ -89,6 +89,13 @@
 // and the two give the same snapshot for the same key. The snapshot is what a signature of an adopted key
 // is made from; the exported view is for a person to read and cannot steer it.
 //
+// An adopted key signs through an [AdoptedIssuer], which joins that snapshot to a [crypto.Signer]: RSA
+// with 4096 bits (PKCS#1 v1.5), Ed25519 (EdDSA legacy, algorithm 22) or ECDSA on P-384, each with
+// SHA-384. The signer is given the SHA-384 digest (and, for Ed25519, which takes no hash, the digest as
+// its message), and its answer is checked with the public key of the primary packet, with the standard
+// library, before it is used. A signer of the adopted key may be the [ForeignSigner] or any other signer
+// of the same key.
+//
 // What the caller of a signing for an adopted key must do; the code cannot enforce it. The caller must read a
 // kept certificate only against the digest that the newest record of the bundle's history lists for it, as a
 // [HeldDigest], and never against a digest made from the file. It must show the person [ForeignKey.SigningBasis],

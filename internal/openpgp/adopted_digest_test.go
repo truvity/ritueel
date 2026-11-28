@@ -2,7 +2,10 @@ package openpgp_test
 
 import (
 	"bytes"
+	"crypto"
+	"crypto/rand"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -186,6 +189,35 @@ func TestQADocumentsThatOnlyTheDigestNotesAMissingNewestSelfSignature(t *testing
 	})
 }
 
+// THE FIXPOINT DOES NOT CARRY A REVOCATION. A certificate with its key revocation taken out is accepted when
+// its own digest is given, and an issuer is made of it, which signs. Only the digest of the whole certificate
+// refuses it.
+func TestQADocumentsThatOnlyTheDigestNotesAMissingKeyRevocation(t *testing.T) {
+	fkEachBase(t, func(t *testing.T, b *fkBase) {
+		me := b.primaryPair()
+		head := fkTemplateHead(t, b.file(t, fkProt{}))
+		rc := gpacket.KeyCompromised
+		rev := fkSplit(t, b.keySig(t, me, me.pub, fkSigSpec{Typ: gpacket.SigTypeKeyRevocation, At: fkSigAt(1500), Reason: &rc}))
+		file := fkJoin(append(append([]fkPacket{head[0]}, rev...), head[1:]...)...)
+		c := qaStrip(t, b, file, func(i int, p fkPacket) bool { return i == 1 })
+		if !c.k.Primary.Revoked || c.ks.Primary.Revoked {
+			t.Fatalf("revoked: whole %v, stripped %v", c.k.Primary.Revoked, c.ks.Primary.Revoked)
+		}
+		std := fkStdSigner(t, b)
+		if a, err := openpgp.NewAdoptedIssuer(c.k, std); a != nil || !errors.Is(err, openpgp.ErrParams) {
+			t.Errorf("an issuer of the revoked key: %v", err)
+		}
+		a, err := openpgp.NewAdoptedIssuer(c.ks, std)
+		if err != nil {
+			t.Fatalf("an issuer of the key whose revocation was taken out: %v", err)
+		}
+		if _, err := openpgp.DirectKeySignatureFor(rand.Reader, a, fkEpoch.Add(time.Hour)); err != nil {
+			t.Errorf("the key whose revocation was taken out does not sign: %v", err)
+		}
+		t.Log("DOCUMENTED LIMIT: a certificate without its key revocation is a fixpoint, and the key signs")
+	})
+}
+
 // THE FIXPOINT DOES NOT CARRY A RETIREMENT. A certificate with the revocation of a user ID taken out has a
 // live user ID again, and is accepted when its own digest is given.
 func TestQADocumentsThatOnlyTheDigestNotesAMissingRetirement(t *testing.T) {
@@ -214,5 +246,76 @@ func TestQADocumentsThatOnlyTheDigestNotesAMissingRetirement(t *testing.T) {
 			t.Errorf("the certificate without the retirement: %v", got)
 		}
 		t.Log("DOCUMENTED LIMIT: a certificate without the retirement of a user ID is a fixpoint, and the user ID is live")
+	})
+}
+
+// A signer that keeps the slice that it answered and changes it from another goroutine as soon as it has
+// answered. What is emitted is what was verified: every signature that comes back verifies, and the rest are
+// refusals with no bytes. (The race detector would report the change itself: the test is for the build with
+// no detector.)
+func TestQASignerThatChangesItsAnswerAfterReturningIsNeverBelieved(t *testing.T) {
+	if qaRaceEnabled {
+		t.Skip("the signer changes the slice that it returned while the step copies it: a race by construction")
+	}
+	fkEachBase(t, func(t *testing.T, b *fkBase) {
+		m := qaNew(t, b)
+		std := fkStdSigner(t, b)
+		k := fkRead(t, b.plain)
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		kept := make(chan []byte, 1)
+		go func() {
+			defer close(done)
+			var cur []byte
+			for {
+				select {
+				case <-stop:
+					return
+				case s := <-kept:
+					cur = s
+				default:
+				}
+				// flip a bit of the last byte, back and forth, as fast as it goes
+				if n := len(cur); n > 0 {
+					cur[n-1] ^= 1
+					cur[n/2] ^= 1
+				}
+			}
+		}()
+		a, err := openpgp.NewAdoptedIssuer(k, fkSigner{pub: std.Public, sign: func(r io.Reader, d []byte, o crypto.SignerOpts) ([]byte, error) {
+			s, err := std.Sign(r, d, o)
+			select {
+			case kept <- s:
+			default:
+			}
+			return s, err
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		made, refused := 0, 0
+		rounds := 4000
+		if b.name == "rsa4096" {
+			rounds = 300
+		}
+		for i := 0; i < rounds; i++ {
+			at := fkEpoch.Add(time.Hour + time.Duration(i)*time.Second)
+			sig, err := openpgp.DetachedSignatureFor(rand.Reader, a, at, []byte("m"))
+			if err != nil {
+				if len(sig) != 0 || !errors.Is(err, openpgp.ErrSignature) {
+					t.Fatalf("a refusal with %d bytes: %v", len(sig), err)
+				}
+				refused++
+				continue
+			}
+			made++
+			m.check(t, sig, 0x00, at, []byte("m"))
+			if t.Failed() {
+				break
+			}
+		}
+		close(stop)
+		<-done
+		t.Logf("%s: %d signatures, all verified; %d refused while the signer scribbled", b.name, made, refused)
 	})
 }
