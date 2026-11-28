@@ -412,11 +412,25 @@ func (inv *invocation) finish(err error) ExitCode {
 		if errors.As(err, &nj) {
 			res.Checks = nj.checks
 		}
+		var carrier interface{ carried() *Result }
+		if errors.As(err, &carrier) {
+			// a run that reached its verdict and then failed still says it
+			v := carrier.carried()
+			res.Steps, res.Verdict, res.Fingerprint, res.LastRecord = v.Steps, v.Verdict, v.Fingerprint, v.LastRecord
+		}
+		var advised interface{ AdviceText() string }
+		if errors.As(err, &advised) {
+			res.Advice = advised.AdviceText()
+		}
 		_ = writeJSON(inv.env.Stdout, res)
 	} else if known && mode == OutputText {
 		var nj *notJudged
 		if errors.As(err, &nj) {
 			_, _ = io.WriteString(inv.env.Stdout, nj.text)
+		}
+		var carrier interface{ carried() *Result }
+		if errors.As(err, &carrier) {
+			_, _ = io.WriteString(inv.env.Stdout, carrier.carried().Text)
 		}
 	}
 	return code

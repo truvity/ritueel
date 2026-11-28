@@ -36,6 +36,9 @@ var nilEnvArgs = [][]string{
 	{"--help"},
 }
 
+// testCleanups are run by TestMain after the tests: what a fixture that lasts for the whole test binary leaves in the temporary folder.
+var testCleanups []func()
+
 // TestMain lets the test binary run itself with an Env whose streams are all nil, so that the
 // test can see the process's real standard streams (see TestNilEnvWritesNothing).
 func TestMain(m *testing.M) {
@@ -47,8 +50,31 @@ func TestMain(m *testing.M) {
 		code := Run(context.Background(), args, Env{Build: testBuild})
 		os.Exit(int(code))
 	}
-	os.Exit(m.Run())
+	for _, f := range testMainSetup {
+		if err := f(); err != nil {
+			fmt.Fprintln(os.Stderr, "TestMain:", err)
+			os.Exit(1)
+		}
+	}
+	code := m.Run()
+	for _, f := range testMainDone {
+		if err := f(); err != nil {
+			fmt.Fprintln(os.Stderr, "TestMain:", err)
+			code = 1
+		}
+	}
+	for _, f := range testCleanups {
+		f()
+	}
+	os.Exit(code)
 }
+
+// testMainSetup and testMainDone are what the files of the kit have TestMain do before the tests and after them: the folder of the shared fixtures, and the
+// guard of what is in it.
+var (
+	testMainSetup []func() error
+	testMainDone  []func() error
+)
 
 // result is one run of the command line.
 type result struct {

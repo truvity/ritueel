@@ -85,6 +85,21 @@ type Result struct {
 	// Roots are the root keys of the ceremony, in label order (the member "roots" of
 	// docs/reference/cli.md). It is there for an apply that ran, and absent otherwise.
 	Roots []RootRef `json:"roots,omitempty"`
+	// Steps are the seven steps of check restore, in order, with their results (the member "steps"); absent otherwise.
+	Steps []StepState `json:"steps,omitempty"`
+	// Verdict is "passed" or "not-passed" for check restore (the member "verdict"); absent otherwise.
+	Verdict string `json:"verdict,omitempty"`
+	// Report is the path in the bundle of the report that check restore wrote, drills/<time>-restore.json (the member "report");
+	// absent when no report was written.
+	Report string `json:"report,omitempty"`
+	// Advice is the advice that check restore gives with a copy that did not pass (the member "advice"); absent otherwise.
+	Advice string `json:"advice,omitempty"`
+	// Fingerprint is the fingerprint of the adopted key that check restore checked a copy of (the member "fingerprint"); absent
+	// otherwise, and for a check that did not get as far as the key.
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// LastRecord is the digest of the newest ceremony record of the bundle that check restore read (the member
+	// "last_record_sha256"); absent otherwise.
+	LastRecord string `json:"last_record_sha256,omitempty"`
 	// Version is the release version (version only).
 	Version string `json:"version,omitempty"`
 	// Commit is the commit of the build (version only).
