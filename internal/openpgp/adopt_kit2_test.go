@@ -13,9 +13,11 @@ import (
 	"encoding/asn1"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"hash"
 	"math/big"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,6 +186,9 @@ func adqPrimaryFlag() []byte             { return fkSubpacket(25, false, 1) }
 func adqKeyLife(secs uint32) []byte      { return fkSubpacket(9, true, fkU32(secs)...) }
 func adqPref(typ byte, d ...byte) []byte { return fkSubpacket(typ, false, d...) }
 func adqSigLife(secs uint32) []byte      { return fkSubpacket(3, false, fkU32(secs)...) }
+func adqReason(code byte, text string) []byte {
+	return fkSubpacket(29, false, append([]byte{code}, text...)...)
+}
 
 // adqHashedArea is the hashed area of a signature of the kit: the creation time, the extra subpackets, the
 // issuer fingerprint.
@@ -269,6 +274,9 @@ var adqNew = openpgp.NewIdentity{Name: "Delta Tester", Address: "delta@example.o
 
 // adqPlain is a self-signature with the usual flags and no preferences at time at.
 func adqPlain(at int) adqSig { return adqSig{at: at, extra: [][]byte{adqFlags(0x03)}} }
+
+// adqRich is a self-signature with flags, the primary flag, an end, and preferences of every carried type.
+func adqRich(at int, primary bool) adqSig { return adqRichLife(at, primary, 1000) }
 
 // adqRichLife is adqRich with an end of the key of life seconds after its creation.
 func adqRichLife(at int, primary bool, life uint32) adqSig {
@@ -424,6 +432,33 @@ func adqExtend(t testing.TB, ak *adKey, p openpgp.AdoptionParams) (*openpgp.Adop
 	}
 	return plan, adExtend(t, ak, p)
 }
+
+// adqRefusedParams checks that planning and extending both refuse the parameters with an ErrParams, return
+// nothing, and name no user ID by its text.
+func adqRefusedParams(t testing.TB, what string, ak *adKey, p openpgp.AdoptionParams, texts ...string) {
+	t.Helper()
+	plan, err := openpgp.PlanAdoption(ak.k, p)
+	ext, eerr := openpgp.ExtendAdopted(rand.Reader, ak.a, p)
+	for _, e := range []error{err, eerr} {
+		if !errors.Is(e, openpgp.ErrParams) {
+			t.Errorf("%s: the error is %v, want an ErrParams", what, e)
+			continue
+		}
+		for _, x := range texts {
+			for _, word := range strings.FieldsFunc(x, func(r rune) bool { return r == ' ' || r == '<' || r == '>' || r == '@' }) {
+				if strings.Contains(e.Error(), word) && len(word) > 3 && word != "example.org" {
+					t.Errorf("%s: the error holds %q of a user ID: %v", what, word, e)
+				}
+			}
+		}
+	}
+	if plan != nil || ext != nil {
+		t.Errorf("%s: a plan or an extension is returned with the error", what)
+	}
+}
+
+// adqSeconds is a time that many seconds after the epoch of the kit.
+func adqSeconds(n int) time.Time { return fkEpoch.Add(time.Duration(n) * time.Second) }
 
 // adqAttribute is a user attribute packet with one image subpacket of n zero bytes, whose length is written in the
 // five-octet form, so that it can be as large as a packet may be.

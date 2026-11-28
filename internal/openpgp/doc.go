@@ -96,6 +96,22 @@
 // library, before it is used. A signer of the adopted key may be the [ForeignSigner] or any other signer
 // of the same key.
 //
+// The signatures of an adoption are planned before they are signed. [PlanAdoption] needs no signer: from the
+// snapshot of the key and the parameters of one ceremony it lists every signature that the adoption makes (the
+// self-signatures of the kept user IDs and of the new ones, the direct-key signature when the key has one, the
+// revocations of the retired user IDs and the key revocations), each with its kind, subject, type, what it says
+// (the end, the key flags and whether they are written, the carried preferences, where they were taken from) and
+// the SHA-256 of the exact bytes that it hashes, and it refuses what the signing would refuse. The flags and the
+// preferences of a new user ID come from the user ID that the person names as the template, and from no other.
+// [ExtendAdopted] makes the same plan and signs it, except the key revocations, which [RevokeAdoptedKey] makes
+// from the planned entry; it returns each signature as an [Addition] with the digest that was planned for it.
+// [RevokeAdoptedSubkey] is the same for a subkey. [MergeAdoption] and [MergeAdoptionExport] put the whole of an
+// adoption into the certificate, one to one with its plan and only into the certificate that the plan was made on
+// (the second for the first merge, from the export, where no record holds a digest yet); a key revocation is
+// stored apart and never merged. Both check the result before they return it.
+// [ArmourPublicKey] writes a certificate as an armour block. The additions are a closed set: a certification of
+// another key is none of them.
+//
 // What the caller of a signing for an adopted key must do; the code cannot enforce it. The caller must read a
 // kept certificate only against the digest that the newest record of the bundle's history lists for it, as a
 // [HeldDigest], and never against a digest made from the file. It must show the person [ForeignKey.SigningBasis],
