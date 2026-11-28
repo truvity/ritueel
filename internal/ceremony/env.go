@@ -33,6 +33,13 @@ type Env struct {
 	Out *Console
 }
 
+// errClockRead and errClockRange are the faults of a clock that cannot be read and of one that gives a time outside the years 1 to 9999; a stop of
+// the run of an adoption names them in plain words. Their texts are what they have always been.
+var (
+	errClockRead  = errors.New("ceremony: the clock could not be read")
+	errClockRange = errors.New("ceremony: the clock gives a time outside the years 1 to 9999")
+)
+
 // errNoClock is the fault of an Env with no clock.
 var errNoClock = errors.New("ceremony: there is no clock to take the time of the plan from")
 
@@ -46,7 +53,7 @@ func (e Env) now() (time.Time, error) {
 		return time.Time{}, err
 	}
 	if y := t.Year(); y < 1 || y > 9999 {
-		return time.Time{}, errors.New("ceremony: the clock gives a time outside the years 1 to 9999")
+		return time.Time{}, errClockRange
 	}
 	return t, nil
 }
@@ -73,7 +80,7 @@ func safeProgram(self func() (buildinfo.Program, error)) (p buildinfo.Program, e
 func safeNow(now func() time.Time) (t time.Time, err error) {
 	defer func() {
 		if recover() != nil {
-			t, err = time.Time{}, errors.New("ceremony: the clock could not be read")
+			t, err = time.Time{}, errClockRead
 		}
 	}()
 	return now().UTC().Truncate(time.Second), nil

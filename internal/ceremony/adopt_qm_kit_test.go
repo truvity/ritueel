@@ -1,16 +1,25 @@
 package ceremony_test
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"ritueel.id/ritueel/internal/ceremony"
+	"ritueel.id/ritueel/internal/keystore/software"
+	"ritueel.id/ritueel/internal/openpgp"
 	"ritueel.id/ritueel/internal/openpgp/exporttest"
 	"ritueel.id/ritueel/internal/wanted"
 )
@@ -236,15 +245,424 @@ func qmMakeWorld(t testing.TB, f *qmFix) *qmWorld {
 	return w
 }
 
+// qmNames lists the names in a folder, sorted.
+func qmNames(t testing.TB, dir string) []string {
+	t.Helper()
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range ents {
+		if e.Name() != "notes.txt" {
+			out = append(out, e.Name())
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ---- the kept key, made once
+
+var (
+	qmKeptMu    sync.Mutex
+	qmKeptFiles = map[string][]byte{}
+)
+
+// qmKeptKeyFile is the file A.openpgp.key.age of the key of the fixture, kept once for the test binary under qmNewPass
+// (the real software store keeps it): each real keeping costs about a second of scrypt.
+func qmKeptKeyFile(t testing.TB, f *qmFix) []byte {
+	t.Helper()
+	qmKeptMu.Lock()
+	defer qmKeptMu.Unlock()
+	if b, ok := qmKeptFiles[f.key.Fingerprint]; ok {
+		return b
+	}
+	dir := t.TempDir()
+	bundle, keys := filepath.Join(dir, "bundle"), filepath.Join(dir, "keys")
+	for _, d := range []string{bundle, keys} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := software.Open(software.Config{KeyDir: keys, BundleDir: bundle, Mode: software.ModePassphrase, Passphrases: &qmSource{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	fk, err := openpgp.ReadForeignKey(f.export)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fk.Wipe()
+	if err := st.SaveAdopted(context.Background(), "A", fk); err != nil {
+		t.Fatalf("keeping the key once: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(keys, "A.openpgp.key.age"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	qmKeptFiles[f.key.Fingerprint] = b
+	return b
+}
+
 // ---- the source of passphrases
+
+// qmAsk is one ask of the source.
+type qmAsk struct {
+	Role  software.Role
+	Label string
+	File  software.FileKind
+}
+
+// qmSource answers the import role with the passphrase of the export and every other role with the new one, records
+// each ask in order, and keeps every slice that it gave so that a test can see that the store cleared it. A role in
+// wrong answers the new passphrase's opposite.
+type qmSource struct {
+	mu    sync.Mutex
+	asks  []qmAsk
+	gave  [][]byte
+	wrong map[software.Role]string
+}
+
+func (s *qmSource) Passphrase(_ context.Context, p software.Purpose) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asks = append(s.asks, qmAsk{Role: p.Role, Label: p.Label, File: p.File})
+	pass := qmNewPass
+	switch {
+	case s.wrong[p.Role] != "":
+		pass = s.wrong[p.Role]
+	case p.Role == software.Import:
+		pass = qmExportPass
+	}
+	b := []byte(pass)
+	s.gave = append(s.gave, b)
+	return b, nil
+}
+
+func (s *qmSource) roles() []software.Role {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []software.Role
+	for _, a := range s.asks {
+		out = append(out, a.Role)
+	}
+	return out
+}
 
 // ---- the journals
 
+// qmJournal is a journal in memory that refuses the line number failAt (from 1) when it is not zero, and calls
+// after with the number of lines that it holds when it accepted one.
+type qmJournal struct {
+	mu     sync.Mutex
+	failAt int
+	lines  [][]byte
+	calls  int
+	after  func(n int)
+}
+
+func (j *qmJournal) Append(line []byte) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.calls++
+	if j.failAt != 0 && j.calls == j.failAt {
+		return errors.New("test: the journal refuses the line")
+	}
+	j.lines = append(j.lines, bytes.Clone(line))
+	if j.after != nil {
+		j.after(len(j.lines))
+	}
+	return nil
+}
+
+func (j *qmJournal) count() int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return len(j.lines)
+}
+
+type qmTrace struct{ births, sigs *qmJournal }
+
+func qmNewTrace() *qmTrace { return &qmTrace{births: &qmJournal{}, sigs: &qmJournal{}} }
+
+func (t *qmTrace) Births() ceremony.Journal     { return t.births }
+func (t *qmTrace) Signatures() ceremony.Journal { return t.sigs }
+
 // ---- the context that ends after a number of asks
+
+// qmCtx is a context that is done after Err was called n times: it ends the run between two actions without any
+// clock, and it counts the asks.
+type qmCtx struct {
+	context.Context
+	left  atomic.Int64
+	asked atomic.Int64
+}
+
+func qmCtxAfter(n int) *qmCtx {
+	c := &qmCtx{Context: context.Background()}
+	c.left.Store(int64(n))
+	return c
+}
+
+func (c *qmCtx) Err() error {
+	c.asked.Add(1)
+	if c.left.Add(-1) < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func (c *qmCtx) Done() <-chan struct{} {
+	ch := make(chan struct{})
+	if c.left.Load() < 0 {
+		close(ch)
+	}
+	return ch
+}
 
 // ---- the store that keeps files in a key directory and fails where the test says
 
+// qmStore is an AdoptStore over a key directory. It writes the files that the software store writes (the key file
+// that was kept once, and a file for each revocation holding its packet) without the scrypt of the real writes, opens
+// the key file for real, and fails or tampers at the points that a test sets. It records the calls.
+type qmStore struct {
+	t    testing.TB
+	fix  *qmFix
+	keys string
+	real *software.Store
+
+	notOne      bool   // the store says that it has no session of one new passphrase
+	failSave    error  // SaveAdopted fails
+	saveLeaves  bool   // ... after it wrote the key file
+	failOpen    error  // OpenAdopted fails
+	failRevSave string // SaveRevocation of this reason fails
+	revLeaves   bool   // ... after it wrote the file
+	tamperRead  string // ReadRevocation of this reason gives another packet
+	failRevRead string // ReadRevocation of this reason fails
+	panicOpen   bool
+	panicSave   bool
+	openOther   *qmFix // OpenAdopted gives the key of another fixture, which a file of its own holds
+	onSave      func() // called when SaveAdopted starts
+	onOpened    func() // called when OpenAdopted has opened the key
+
+	mu     sync.Mutex
+	calls  []string
+	opened []*software.AdoptedKey
+}
+
+func (s *qmStore) OneNewPassphrase() bool { return !s.notOne }
+
+func (s *qmStore) record(c string) {
+	s.mu.Lock()
+	s.calls = append(s.calls, c)
+	s.mu.Unlock()
+}
+
+func (s *qmStore) SaveAdopted(_ context.Context, label string, fk *openpgp.ForeignKey) error {
+	s.record("save")
+	if s.panicSave {
+		panic("test: the store panics")
+	}
+	if s.onSave != nil {
+		s.onSave()
+	}
+	if fk == nil || fk.Wiped() {
+		return errors.New("test: no key")
+	}
+	if _, err := os.Stat(filepath.Join(s.keys, label+".openpgp.key.age")); err == nil {
+		return fmt.Errorf("%w: the file %s.openpgp.key.age stands there", software.ErrKeyExists, label)
+	}
+	if s.failSave != nil && !s.saveLeaves {
+		return s.failSave
+	}
+	if err := os.WriteFile(filepath.Join(s.keys, label+".openpgp.key.age"), qmKeptKeyFile(s.t, s.fix), 0o600); err != nil {
+		return err
+	}
+	return s.failSave
+}
+
+func (s *qmStore) OpenAdopted(ctx context.Context, label string, want software.Expect) (*software.AdoptedKey, error) {
+	s.record("open")
+	if s.panicOpen {
+		panic("test: the store panics")
+	}
+	if s.failOpen != nil {
+		return nil, s.failOpen
+	}
+	if s.openOther != nil {
+		dir := s.t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, label+".openpgp.key.age"), qmKeptKeyFile(s.t, s.openOther), 0o600); err != nil {
+			return nil, err
+		}
+		st, err := software.Open(software.Config{KeyDir: dir, BundleDir: s.t.TempDir(), Mode: software.ModePassphrase, Passphrases: &qmSource{}})
+		if err != nil {
+			return nil, err
+		}
+		s.t.Cleanup(func() { _ = st.Close() })
+		k, err := st.OpenAdopted(ctx, label, qmExpectOf(s.t, s.openOther))
+		if err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		s.opened = append(s.opened, k)
+		s.mu.Unlock()
+		return k, nil
+	}
+	k, err := s.real.OpenAdopted(ctx, label, want)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.opened = append(s.opened, k)
+	s.mu.Unlock()
+	if s.onOpened != nil {
+		s.onOpened()
+	}
+	return k, nil
+}
+
+func (s *qmStore) SaveRevocation(label, reason string, sig []byte) error {
+	s.record("save-revocation-" + reason)
+	if _, err := os.Stat(filepath.Join(s.keys, label+".revocation."+reason+".pgp.age")); err == nil {
+		return fmt.Errorf("%w: the file %s.revocation.%s.pgp.age stands there", software.ErrKeyExists, label, reason)
+	}
+	if reason == s.failRevSave && !s.revLeaves {
+		return errors.New("test: the store refuses the revocation")
+	}
+	if err := os.WriteFile(filepath.Join(s.keys, label+".revocation."+reason+".pgp.age"), sig, 0o600); err != nil {
+		return err
+	}
+	if reason == s.failRevSave {
+		return errors.New("test: the store refuses the revocation")
+	}
+	return nil
+}
+
+func (s *qmStore) ReadRevocation(_ context.Context, label, reason string) ([]byte, error) {
+	s.record("read-revocation-" + reason)
+	if reason == s.failRevRead {
+		return nil, errors.New("test: the store cannot read the revocation")
+	}
+	b, err := os.ReadFile(filepath.Join(s.keys, label+".revocation."+reason+".pgp.age"))
+	if err != nil {
+		return nil, err
+	}
+	if reason == s.tamperRead {
+		b[len(b)-1] ^= 1
+	}
+	return b, nil
+}
+
+func (s *qmStore) count(prefix string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, c := range s.calls {
+		if strings.HasPrefix(c, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// qmNewStore makes the store over a fresh key directory of the world, with the real software store that opens the key
+// file there. The key directory is the one of the world.
+func qmNewStore(t testing.TB, w *qmWorld, f *qmFix) *qmStore {
+	t.Helper()
+	st, err := software.Open(software.Config{KeyDir: w.keys, BundleDir: w.bundle, Mode: software.ModePassphrase, Passphrases: &qmSource{}})
+	if err != nil {
+		t.Fatalf("software.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return &qmStore{t: t, fix: f, keys: w.keys, real: st}
+}
+
+// qmRun is one run of MakeAdoption in a world.
+type qmRun struct {
+	f      *qmFix
+	w      *qmWorld
+	v      *ceremony.VerifiedAdoption
+	st     *qmStore
+	tr     *qmTrace
+	made   *ceremony.AdoptionMade
+	err    error
+	before map[string]string // the listing of the parent before the run
+	exp    string            // the digest of the exported file before the run
+}
+
+// qmDo runs the make step of the fixture, in a new world, with the clock at ten minutes after the plan, after set
+// changed the store or the journals.
+func qmDo(t *testing.T, f *qmFix, ctx context.Context, set func(st *qmStore, tr *qmTrace)) *qmRun {
+	t.Helper()
+	return qmDoEnv(t, f, ctx, qmAfter(f), set)
+}
+
+func qmDoEnv(t *testing.T, f *qmFix, ctx context.Context, env ceremony.Env, set func(st *qmStore, tr *qmTrace)) *qmRun {
+	t.Helper()
+	return qmDoValue(t, f, f.mustVerify(t), ctx, env, set)
+}
+
+// qmDoValue is qmDoEnv for a verified value that the caller made.
+func qmDoValue(t *testing.T, f *qmFix, v *ceremony.VerifiedAdoption, ctx context.Context, env ceremony.Env, set func(st *qmStore, tr *qmTrace)) *qmRun {
+	t.Helper()
+	w := qmMakeWorld(t, f)
+	st, tr := qmNewStore(t, w, f), qmNewTrace()
+	if set != nil {
+		set(st, tr)
+	}
+	r := &qmRun{f: f, w: w, v: v, st: st, tr: tr, before: qmSnap(t, w.parent), exp: qmDigest(f.export)}
+	r.made, r.err = ceremony.MakeAdoption(ctx, ceremony.AdoptMakeIn{Env: env, Store: st, Plan: v, Confirmed: f.plan.SHA256, Label: "A", Trace: tr})
+	t.Cleanup(func() {
+		for _, k := range st.opened {
+			_ = k.Close()
+		}
+	})
+	return r
+}
+
 func qmDigest(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
+
+// qmFixedWords are the words that every stop of the make step says, whatever the step.
+var qmFixedWords = []string{"no certificate, no root file and no record was written by this step", "the exported file was not touched", "ritueel deleted nothing", "the journal of signatures holds "}
+
+// qmUnsaidWords are words that a stop does not say: what to do next is the caller's, and nothing says "retried".
+var qmUnsaidWords = []string{"start again", "fresh key directory", "make a new plan", "nothing was retried", "keep "}
+
+// qmStopped fails unless err is a stop of the make step at step, with a text that holds every word and the fixed
+// words, in printable ASCII.
+func qmStopped(t testing.TB, err error, step string, words ...string) {
+	t.Helper()
+	var st *ceremony.StoppedError
+	if !errors.As(err, &st) || st.Step != step || !st.Attempt {
+		t.Fatalf("err = %v, want a stop at %s", err, step)
+	}
+	for _, w := range append(slices.Clone(qmFixedWords), words...) {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("the stop at %s lacks %q: %v", step, w, err)
+		}
+	}
+	for _, w := range qmUnsaidWords {
+		if strings.Contains(err.Error(), w) {
+			t.Errorf("the stop at %s says %q, which is the caller's to say: %v", step, w, err)
+		}
+	}
+	if !pfPrintable(err.Error()) {
+		t.Errorf("the stop is not printable ASCII: %v", err)
+	}
+}
+
+// qmExpectOf is what the key file of a fixture holds, from its export.
+func qmExpectOf(t testing.TB, f *qmFix) software.Expect {
+	t.Helper()
+	fk, err := openpgp.ReadForeignKey(f.export)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fk.Wipe()
+	return software.Expect{Fingerprint: fk.Primary.Fingerprint, Created: fk.Primary.Created, Cert: fk.Certificate()}
+}
 
 // qmVA is VerifyAdoptionPlan with what the find step gives at the run: the entries that the plan leaves out.
 func qmVA(f *qmFix, p *ceremony.PlanOut, export []byte, copies []wanted.File, env ceremony.Env) (*ceremony.VerifiedAdoption, error) {

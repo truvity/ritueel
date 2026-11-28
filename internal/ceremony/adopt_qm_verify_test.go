@@ -2,6 +2,7 @@ package ceremony_test
 
 import (
 	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -413,6 +414,72 @@ func TestQmVerifyHoldsTheClockToTheEndOfTheKeyToTheSecond(t *testing.T) {
 	if got := qmRefusalReason(err); got != ceremony.ReasonPlanTooOld {
 		t.Errorf("both the age and the end: %q: %v", got, err)
 	}
+}
+
+// Between the two calls a person confirms: the verification is made in time and the make is made too late.
+func TestQmMakeHoldsTheClockAgainWhenTheVerifiedPlanIsMade(t *testing.T) {
+	f := qmDefault(t)
+	p := f.plan.Time
+	max := ceremony.MaxAdoptionPlanAge
+	cases := []struct {
+		name string
+		at   time.Time
+		code string // "" says that the clock is good: the step goes as far as the store
+	}{
+		{"the same second as the plan", p, ""},
+		{"the bound of the age", p.Add(max), ""},
+		{"the bound of the age and nearly a second", p.Add(max + 999*time.Millisecond), ""},
+		{"a second over the bound", p.Add(max + time.Second), ceremony.ReasonPlanTooOld},
+		{"a clock that went back", p.Add(-time.Second), ceremony.ReasonClockBehind},
+		{"far ahead", time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), ceremony.ReasonPlanTooOld},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := qmDoEnv(t, f, t.Context(), qmClock(c.at), func(st *qmStore, _ *qmTrace) { st.failSave = qmErr("the key file is refused") })
+			qmWantInputOrStore(t, r, c.code)
+		})
+	}
+	// the end of the key
+	short, end := qmShortEnd(t)
+	for name, c := range map[string]struct {
+		at   time.Time
+		code string
+	}{
+		"a second before the end": {end.Add(-time.Second), ""},
+		"at the end":              {end, ceremony.ReasonExpiryPassed},
+		"a second after the end":  {end.Add(time.Second), ceremony.ReasonExpiryPassed},
+	} {
+		t.Run("the end of the key, "+name, func(t *testing.T) {
+			r := qmDoEnv(t, short, t.Context(), qmClock(c.at), func(st *qmStore, _ *qmTrace) { st.failSave = qmErr("the key file is refused") })
+			qmWantInputOrStore(t, r, c.code)
+		})
+	}
+}
+
+func qmErr(text string) error { return fmt.Errorf("test: %s", text) }
+
+// qmWantInputOrStore checks a run that was made with a store that refuses the key file: with the reason set, the
+// clock refused the plan before the store was asked; without it the store was asked and the step stopped there.
+func qmWantInputOrStore(t *testing.T, r *qmRun, code string) {
+	t.Helper()
+	if r.made != nil {
+		t.Fatal("a certificate was made")
+	}
+	if code != "" {
+		qmRefusal(t, r.err, code)
+		if n := r.st.count("save"); n != 0 {
+			t.Errorf("the store was asked to keep the key %d times for a plan that the clock refused", n)
+		}
+	} else {
+		qmStopped(t, r.err, ceremony.StepAdoptKeyFile)
+		if n := r.st.count("save"); n != 1 {
+			t.Errorf("the store was asked %d times", n)
+		}
+	}
+	if r.tr.sigs.count() != 0 || len(qmNames(t, r.w.keys)) != 0 {
+		t.Error("something was written")
+	}
+	qmSame(t, "the run", r.before, qmSnap(t, r.w.parent))
 }
 
 // A PlanOut that is not its own bytes (a value that a caller built by hand, or changed after it was read) is not
