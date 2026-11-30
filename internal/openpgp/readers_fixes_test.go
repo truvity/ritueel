@@ -108,6 +108,13 @@ func TestTheLengthOfARevocationPacketIsJudgedBeforeTheFormOfItsHeader(t *testing
 
 // A body of exactly 512 bytes with the shortest header is not refused for its length, and one byte
 // more is: the bound is on the body, the same for both readers.
+//
+// The length of a built body is not the length of its padding alone: the signature value is made
+// with fresh randomness and its two numbers lose an octet when their leading octet is zero (about
+// one signature in 130), so the same padding gives bodies that differ by an octet or two from build
+// to build. A body of the length wanted is therefore made by building again, with the padding
+// corrected by what the last build measured, until the body has that length; the outcome of the test
+// does not depend on how the numbers came out.
 func TestARevocationBodyOf512BytesPassesTheBoundAndOneByteMoreDoesNot(t *testing.T) {
 	k := newRevKit(t, "bound edge")
 	build := func(pad int) []byte {
@@ -115,29 +122,28 @@ func TestARevocationBodyOf512BytesPassesTheBoundAndOneByteMoreDoesNot(t *testing
 			sp.Unhashed = append(sp.Unhashed, sub{Type: 100, Data: bytes.Repeat([]byte{1}, pad)})
 		})
 	}
-	pad := 300
-	pkt := build(pad)
-	for range 4 {
-		got := len(bodyOf(t, pkt))
-		if got == 512 {
-			break
+	bodyOfLength := func(want int) []byte {
+		t.Helper()
+		pad := 300
+		for range 200 {
+			pkt := build(pad)
+			got := len(bodyOf(t, pkt))
+			if got == want {
+				return pkt
+			}
+			pad += want - got
 		}
-		pad += 512 - got
-		pkt = build(pad)
+		t.Fatalf("the test did not make a body of %d bytes in 200 builds", want)
+		return nil
 	}
-	if got := len(bodyOf(t, pkt)); got != 512 {
-		t.Fatalf("the test made a body of %d bytes", got)
-	}
+	pkt := bodyOfLength(512)
 	if fp, err := openpgp.RevocationIssuer(pkt); err != nil || fp != hex.EncodeToString(k.fp) {
 		t.Errorf("RevocationIssuer of 512 bytes = %q, %v", fp, err)
 	}
 	if _, err := openpgp.ReadRevocation(pkt, k.primary); err == nil || strings.Contains(err.Error(), "longer than") {
 		t.Errorf("ReadRevocation of 512 bytes: %v, want a refusal that is not for the length (the extra subpacket)", err)
 	}
-	over := build(pad + 1)
-	if got := len(bodyOf(t, over)); got != 513 {
-		t.Fatalf("the test made a body of %d bytes", got)
-	}
+	over := bodyOfLength(513)
 	for name, err := range map[string]error{
 		"RevocationIssuer": func() error { _, e := openpgp.RevocationIssuer(over); return e }(),
 		"ReadRevocation":   func() error { _, e := openpgp.ReadRevocation(over, k.primary); return e }(),
