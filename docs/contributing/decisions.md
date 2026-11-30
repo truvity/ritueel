@@ -9,7 +9,7 @@ A decision record (ADR) says why ritueel is shaped the way it is, what else was 
 
 ## The maintainer decides
 
-A contributor or an agent presents the options, each with its pros and cons, and a recommendation. It does not pick. The maintainer decides: merging a record with status `Accepted` is the decision.
+A contributor or an agent presents the options, each with its pros and cons, and a recommendation. It does not pick. The maintainer decides: the maintainer's acceptance is the decision, and the record is then merged with status `Accepted`, by the maintainer or under the delegation of [record 0013](../decisions/0013-an-agent-may-merge-for-the-maintainer.md). An agent never accepts a record.
 
 ## From proposal to record
 

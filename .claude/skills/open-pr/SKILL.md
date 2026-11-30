@@ -15,5 +15,5 @@ Checklist:
 - [ ] Pushed with an explicit refspec, never to `main`.
 - [ ] The pull request follows `.github/pull_request_template.md`.
 - [ ] Before each further push, every reviewer and review-bot comment is read and answered.
-- [ ] CI is green. Do not merge and never use `--admin`: hand the maintainer the URL, the head sha and the CI result, for `gh pr merge <n> --rebase --match-head-commit <sha>`.
-- [ ] After the maintainer merges, check the `Site` workflow on `main` and, for a site change, the `curl` checks of the `site-change` skill; report the result. "Merged" is not "done".
+- [ ] CI is green. Merge only under the maintainer's standing word and the conditions of "Merging" in `docs/contributing/workflow.md`; without the word, do not merge and never use `--admin`: hand the maintainer the URL, the head sha and the CI result, for `gh pr merge <n> --rebase --match-head-commit <sha>`.
+- [ ] After the merge, yours or the maintainer's, check the `Site` workflow on `main` and, for a site change, the `curl` checks of the `site-change` skill; report the result. "Merged" is not "done".

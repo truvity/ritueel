@@ -13,7 +13,7 @@ It describes the project as it is today: one maintainer, no release yet, and a p
 
 ## Roles
 
-**Maintainer.** The maintainer is the sole maintainer today. The maintainer decides scope, accepts ADRs, grants compatibility exceptions, merges and cuts releases.
+**Maintainer.** The maintainer is the sole maintainer today. The maintainer decides scope, accepts ADRs, grants compatibility exceptions and cuts releases. The maintainer merges, or lets an agent working for the maintainer merge (Review rules).
 
 **Reviewers.** Anyone may review a pull request. A review from a non-maintainer is welcome and is read, but it does not replace the maintainer's decision. Reviewers who work in a part of the code for a long time may be named as code owners when the rules tighten (see below).
 
@@ -32,7 +32,7 @@ A change to the design model (the shape of the parts and how they depend on each
 1. **Proposal.** Open an issue with the *Decision proposal* form. State the question, the context, the options with pros and cons, and the options you would not take. Label `status:needs-decision` is added.
 2. **Discussion.** Comments on the issue. The maintainer may also discuss it internally. Internal discussion can hold material that must not be public, such as details of a private deployment.
 3. **ADR pull request.** When the direction is clear, someone opens a pull request that adds `docs/decisions/NNNN-title.md` with status `Proposed`. It follows the [template](docs/decisions/0000-template.md) and must list the roads not taken. The order of work is in [Decision records](docs/contributing/decisions.md); the format and the status values are in the [decisions README](docs/decisions/README.md).
-4. **Accepted.** The numbered sentences of an `Accepted` record are decided. The maintainer merges it with status `Accepted`, and that merge is the decision. What is not yet proven or only proposed sits in the section "Not yet proven or only proposed", one line each with its issue, and does not keep the record `Proposed`. A rejected proposal is merged with status `Rejected`, so the reasoning is kept.
+4. **Accepted.** The numbered sentences of an `Accepted` record are decided. The maintainer's acceptance is the decision: the maintainer accepts the record on the pull request or to the agent, and it is then merged with status `Accepted`, by the maintainer or under the delegation of the Review rules. An agent never accepts a record on its own. What is not yet proven or only proposed sits in the section "Not yet proven or only proposed", one line each with its issue, and does not keep the record `Proposed`. A rejected proposal is merged with status `Rejected`, so the reasoning is kept.
 5. **Changing a decision.** Until the first release, during the design phase, the maintainer may have a record rewritten in place, merged with another, renumbered or removed; the earlier text stays in git history, and the site redirects a moved record's address. From the first release on, records are append-only: a new ADR supersedes the old one, and the old status line says so (`Superseded by NNNN`, or `Accepted; amended by NNNN`). The rules are in the [decisions README](docs/decisions/README.md).
 
 Small changes that follow existing ADRs need no proposal. A pull request is enough.
@@ -51,9 +51,9 @@ Roadmap, features, architecture and decisions are public. Internal reasoning and
 
 ## Review rules
 
-**Now.** Every change to `main` goes through a pull request. The maintainer reviews it, and the review agent reviews it too. The maintainer merges when checks pass, and findings from the review agent are answered or fixed. Changes that touch key handling, signing, revocation, trust files or the hand-off contract also carry a short security note in the pull request: what could go wrong, and which test shows it does not.
+**Now.** Every change to `main` goes through a pull request. The maintainer reviews it, and the review agent reviews it too. Findings from the review agent are answered or fixed, and the pull request is merged when checks pass. Changes that touch key handling, signing, revocation, trust files or the hand-off contract also carry a short security note in the pull request: what could go wrong, and which test shows it does not.
 
-**Agents.** The maintainer merges. An agent working for the maintainer opens the pull request, keeps CI green, answers or fixes the review bots' threads, and reports the pull request URL and the head sha. It never merges, never uses `--admin`, never decides scope, and never changes governance files without the maintainer.
+**Agents.** The maintainer merges, or may let an agent working for the maintainer merge. That is the maintainer's standing word, and the maintainer can take it back at any time. An agent opens the pull request, keeps CI green and answers or fixes the review bots' threads. Without the word it reports the pull request URL, the head sha and the CI result, never merges and never uses `--admin`. With it, it merges only when every required check passed on the head commit and the findings are answered, as a rebase pinned to that head, one pull request at a time, and then checks `main` and reports; the conditions are in [record 0013](docs/decisions/0013-an-agent-may-merge-for-the-maintainer.md). The merge uses the maintainer's administrator right (`--admin`) because the repository requires a review that the maintainer cannot give to a pull request under the maintainer's own account, and uses it for nothing else, never to pass a check that did not pass. Under the delegation no person reads a change before it lands; the maintainer reads after. That is acceptable only at today's stage, one maintainer and no release. An agent never decides scope, never accepts or rejects a decision record, never tags or releases, and never changes governance files without the maintainer, who merges `GOVERNANCE.md` personally.
 
 **Later.** The rules tighten before ritueel is used for production roots. The bar is:
 
@@ -62,7 +62,7 @@ Roadmap, features, architecture and decisions are public. Internal reasoning and
 - a named security owner for security-sensitive paths;
 - an independent security review of the ceremony and key handling code.
 
-When a rule on this list takes effect, an ADR records the date and this file is updated in the same pull request.
+When a rule on this list takes effect, an ADR records the date and this file is updated in the same pull request. The delegation of **Agents** ends when the first of these rules takes effect: from then on a person other than the author reads a change before it lands.
 
 ## Standards
 

@@ -42,11 +42,13 @@ Merging is by rebase only, so history is linear and a branch holds no merge comm
 
 ## Merging
 
-Merge is by rebase, and the maintainer merges: a review is required, so the maintainer merges as an administrator. An agent does not merge, and never uses `--admin` or any other way past a required check or review. It ends its work with the pull request URL, the head sha the checks ran on and the CI result. The maintainer then merges with `gh pr merge <n> --rebase --match-head-commit <sha>` (and `--admin` where the required review is theirs to give), so that what was reviewed is what lands. Another push makes the sha stale: report the new one.
+Merge is by rebase, one pull request at a time, with `gh pr merge <n> --rebase --match-head-commit <sha>`, so that what was checked is what lands. Another push makes the sha stale: report the new one.
+
+The maintainer merges. An agent merges only while the maintainer's standing word is in force ([record 0013](../decisions/0013-an-agent-may-merge-for-the-maintainer.md)), and only when every required check passed on the head commit, the findings of the review agent and of the code scanners are answered or fixed, and, if `main` moved after the checks and what landed touches the same command, package or page, the checks ran again on the new `main`. A review is required and the maintainer cannot give it to a pull request under their own account, so the merge adds `--admin`: for that and for nothing else, never to pass a check that did not pass. An agent never merges a change to `GOVERNANCE.md`, a decision record the maintainer has not accepted, a tag or a release. Without the word, an agent does not merge and never uses `--admin`: it ends its work with the pull request URL, the head sha the checks ran on and the CI result.
 
 ### After the merge
 
-"Merged" is not "done". When the maintainer has merged, check the runs that follow on `main`: the `Site` workflow and its `deploy` job (`gh run list --workflow site.yaml --branch main --limit 3`), then, if the change touches the site, the `curl` checks of [Changing the site](/contributing/pages/#changing-the-site), including that every moved page answers 301. Report the result.
+"Merged" is not "done". After the merge, whoever made it checks the runs that follow on `main`: the `Site` workflow and its `deploy` job (`gh run list --workflow site.yaml --branch main --limit 3`), then, if the change touches the site, the `curl` checks of [Changing the site](/contributing/pages/#changing-the-site), including that every moved page answers 301. Report the result to the maintainer.
 
 ## Commits
 
@@ -62,13 +64,13 @@ Start a breaking bullet with **Breaking:** and say what to do first. Pure refact
 
 ## Checks are the gate
 
-Green CI is the merge gate: a pull request with a red or a skipped required check is not merged. Run the same checks locally first, with `devbox run -- just check` ([Tools, checks and verification](/contributing/tools/)). CI checks the workflows, the repository rules, file names, the agent wiring, and content that must not be public. Maintainers run additional checks before merging.
+Green CI is the merge gate: a pull request with a red or a skipped required check is not merged. Run the same checks locally first, with `devbox run -- just check` ([Tools, checks and verification](/contributing/tools/)). CI checks the workflows, the repository rules, file names, the agent wiring, and content that must not be public. The maintainer may run additional checks.
 
 ## Review
 
 - Every pull request is reviewed by the maintainer and by the review agent ([GOVERNANCE.md](https://github.com/truvity/ritueel/blob/main/GOVERNANCE.md)).
 - Before you push again, read every comment on the pull request, from reviewers and from review bots (cubic, GitHub code scanning), and answer or fix each one in the same push.
-- Every thread is read, and fixed or answered with the reason, before the maintainer merges. An open bot thread on a pull request you handed over is a defect in the hand-over.
+- Every thread is read, and fixed or answered with the reason, before the merge. An open bot thread on a pull request you handed over or merged is a defect.
 - Expect questions about tests, edge cases and failure modes. Answer them in the pull request, or fix the code.
 - Reply to every comment, even if only to say "done". Resolve a thread only when the reviewer agrees.
 - Changes to key handling, signing, revocation, trust files or the hand-off contract get a security note in the pull request: what could go wrong, and which test shows it does not.

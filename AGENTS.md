@@ -11,7 +11,7 @@ Instructions for AI agents working in this repository. People follow the same ru
 - Tools come from devbox. Run the `just` recipe, not the bare tool: `devbox run -- just check` is the gate. No testcontainers; prefer pinned release binaries.
 - This repository is public: no real organisation account, hostname, ticket, secret path or person other than the maintainer. Use the example names in `docs/contributing/public-content.md`.
 - Never print a secret, a key, a PIN or a token: not in output, logs, commits or pull request text. Use test keys and test devices only.
-- The maintainer decides. Settle what the principles settle; ask only real conflicts, with options, pros, cons and a recommendation. You do not merge and never use `--admin`: end with the pull request URL, the head sha and the CI result ("Merging" in `docs/contributing/workflow.md`).
+- The maintainer decides. Settle what the principles settle; ask only real conflicts, with options, pros, cons and a recommendation. You merge only under the maintainer's standing word and the conditions of "Merging" in `docs/contributing/workflow.md` (record 0013), and use `--admin` only for that merge, never to pass a required check. Without the word, end with the pull request URL, the head sha and the CI result.
 - A fact from outside carries its source and date, and an unverified one stays off the site.
 - If a safety check or a permission prompt blocks you, stop and report; do not work around it.
 
