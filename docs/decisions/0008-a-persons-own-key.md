@@ -19,7 +19,7 @@
 10. An encryption subkey is X25519, made in software, loaded onto each day-to-day card, and kept in a wrapped backup in the bundle, because a key born on a card cannot be copied and a lost card would lose the mail it decrypted. It can be copied; the ceremony records and the guide say so. The format and command are fixed with stage one.
 11. On a day-to-day card, anything done daily or more often (signing, SSH to non-production) has touch off and a PIN once per insertion. Rarer operations and production access need a touch. Every decryption needs a touch. The touch setting of each key is the holder's choice, and the guide says what each choice costs.
 12. A passkey for an employer's sign-in may live on a person's own day-to-day card.
-13. The openpgp-card store is a vendored, patched fork of go-openpgp-card behind a small interface. It holds a person's day-to-day signing and authentication subkeys and the encryption subkey loaded from software. Its evidence is the card's own attestation command (80 FB 01 00 on a YubiKey). The fork carries the supported-algorithm fix, writes the correct ECDSA fingerprint with PUT DATA, verifies the user PIN in each process and adds the attestation command. ritueel owns the fork and the attestation bundle; fixes are offered upstream and not awaited.
+13. The openpgp-card store speaks to the card's OpenPGP application through ritueel's own command layer, on the USB transport that atoom's driver gives ([record 0012](0012-key-stores-come-from-atoom.md)); no outside card library is vendored. It holds a person's day-to-day signing and authentication subkeys and the encryption subkey loaded from software. Its evidence is the card's own attestation command (80 FB 01 00 on a YubiKey). The layer must read the supported algorithms of firmware 5.8, write the correct ECDSA fingerprint with PUT DATA, verify the user PIN in each process and send the attestation command. ritueel owns the layer and the attestation bundle.
 
 14. A lost card is answered by the primary, which revokes the subkey and binds a new one. The primary's own revocation signatures are for the day the primary is lost.
 15. A replaced subkey is retired by a revocation with the reason "superseded", dated on the day of the switch, or by expiry; "compromised" is for compromise only. Leftover software-only subkey sets are left to expire. What verifiers do with the signatures of a retired subkey is in [a dated research note](../research/openpgp-subkey-retirement-2026-11-10.md).
@@ -39,7 +39,7 @@
 - The software primary can be copied: the guide must teach two copies, and the drill checks one.
 - Replacing a software primary costs every contact; the guide must say so first.
 - The encryption subkey exists outside the card.
-- ritueel owns a fork and the attestation bundle, and keeps both.
+- ritueel owns the command layer for the card's OpenPGP application and the attestation bundle, and keeps both.
 - Every subkey is renewed yearly, with the advisory review at the same ceremony.
 
 ## Roads not taken
@@ -65,11 +65,13 @@
 - **The new address typed as the confirmation.** It names the change, but a second thing to type breaks the one confirmation; the person types the first eight characters of the plan's digest and nothing more ([record 0005](0005-a-ceremony-and-where-it-runs.md), rule 9).
 - **Retire a replaced subkey as "compromised".** It is the simplest wording, but it states a compromise that did not happen, and verifiers treat it more harshly.
 - **The upstream go-openpgp-card as it is.** There is nothing to maintain, but it needs three fixes on firmware 5.8 and has had no functional commit since December 2024 as of 2026-11.
+- **A vendored, patched fork of the outside go-openpgp-card.** The code exists, but ritueel would keep the three fixes, the attestation command and a PIN that survives reopening the card, on a library with one maintainer and no functional commit since December 2024 as of 2026-11, and on PC/SC (it resets the card on close), which [record 0012](0012-key-stores-come-from-atoom.md) leaves for direct USB so that the one executable stays static with cgo off.
 
 ## Not yet proven or only proposed
 
+- **Not yet proven.** That ritueel's own layer for the card's OpenPGP application (rule 13) does what the rule asks on a real card with firmware 5.8, on the transport that atoom's driver gives; it has not yet spoken to a card ([#18](https://github.com/truvity/ritueel/issues/18)).
 - **Not yet proven.** Stage two (decided, not built, M3, after the card proofs): one card-born primary on each root card, in the personal bundle's row; one published, the other a standby that it certifies, both keys of the person's one OpenPGP root ([record 0001](0001-what-ritueel-is.md), rule 29); the old key vouches for the published one with an overlap ([record 0007](0007-changing-and-losing-a-root.md)) ([#204](https://github.com/truvity/ritueel/issues/204)).
-- **Not yet proven.** That the encryption subkey of rule 10 is X25519: one test with mail tools of correspondents, and that the card takes the loaded key; the fork's loading of an X25519 key onto the card is not tried ([#18](https://github.com/truvity/ritueel/issues/18)).
+- **Not yet proven.** That the encryption subkey of rule 10 is X25519: one test with mail tools of correspondents, and that the card takes the loaded key; the layer's loading of an X25519 key onto the card is not tried ([#18](https://github.com/truvity/ritueel/issues/18)).
 - **Proposed.** The plan certifies the new user ID, makes it primary and revokes the old one (rule 16); non-ASCII characters show as U+XXXX; the list of next steps ends with publishing ([#18](https://github.com/truvity/ritueel/issues/18)).
 - **Proposed.** Who owns the user IDs and when they are applied: whether a user ID is wanted once for the root and counts as applied when every active primary has certified it, or is wanted for each primary; and how an old user ID is marked to retire in the wanted file ([#18](https://github.com/truvity/ritueel/issues/18)).
 - **Proposed.** A person's primary in a cloud key of a personal account is planned and not covered yet (rule 8). Its milestone is proposed and not decided, and it needs its own record when it is designed. ([#287](https://github.com/truvity/ritueel/issues/287))

@@ -75,7 +75,7 @@ Each card makes its own keys, so no copy exists and each key can be attested at 
 - **One card for the roots and day-to-day gpg.** A shared PC/SC lock, a PIN prompt per operation, one reset for both.
 - **Signing on the card with gpg-agent.** It needs gpg at run time; gpg 2.2 sent two wrong PINs to a test card.
 - **Rust helper with openpgp-card and rPGP.** A second language and a helper to ship.
-- **Own PC/SC code for the OpenPGP applet.** Applet code to keep, on a binding last pushed in 2024.
+- **Own code for the OpenPGP applet on PC/SC.** ritueel does write the applet code itself ([record 0008](0008-a-persons-own-key.md), rule 13), but on the direct USB transport of [record 0012](0012-key-stores-come-from-atoom.md); PC/SC would need a service on the host and cgo, and a binding last pushed in 2024.
 - **OTP application left on.** The card answers to a secret nobody tracks.
 
 ## Not yet proven or only proposed
