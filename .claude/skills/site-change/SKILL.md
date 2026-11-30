@@ -16,7 +16,7 @@ Checklist:
 - [ ] The start page and each case page follow "Start page and case pages" in `docs/contributing/pages.md`. Pain-first prose belongs in the Learn pages.
 - [ ] You built the site, served it, and took screenshots with headless Chrome at 1440 px and 390 px, in light and dark. You looked at all four, fixed what was off, and found no horizontal scroll at 375 px. Say so in the pull request.
 - [ ] `devbox run -- just site-lint`, `site-build` and `check-rules` pass; CI is green.
-- [ ] After the maintainer merges and the Site deploy is green, check with `curl` and report the result:
+- [ ] After the merge and when the Site deploy is green, check with `curl` and report the result:
 
   ```sh
   curl -sI https://ritueel.id/learn/ | grep -iE '^(HTTP|strict-transport-security|content-security-policy)'

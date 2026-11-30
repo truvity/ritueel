@@ -22,7 +22,7 @@ The maintainer replies with one of: accepted, needs a decision, out of scope. Ne
 
 1. Open an issue with the *Decision proposal* form.
 2. When the direction is clear, open a pull request that adds an ADR from [the template](docs/decisions/0000-template.md). The steps are in [Decision records](docs/contributing/decisions.md), the format in [docs/decisions/README.md](docs/decisions/README.md).
-3. The maintainer accepts the decision by merging the ADR.
+3. The maintainer accepts the decision, and the ADR is then merged with status `Accepted`.
 
 ## Issues, milestones and labels
 

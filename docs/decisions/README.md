@@ -53,3 +53,4 @@ Every record has these parts, in this order:
 | [0010](0010-the-engine-the-process-and-the-page.md) | One engine with three faces, one process on one fixed port, and a page that cannot confirm anything | Accepted |
 | [0011](0011-publishing-and-what-to-do-after-a-ceremony.md) | ritueel changes only your bundle, sends out only a public OpenPGP key, and prints what to do after a ceremony | Accepted |
 | [0012](0012-key-stores-come-from-atoom.md) | Key stores come from the shared library atoom, linked into the one executable; a person's keys in a key file are the one exception | Accepted |
+| [0013](0013-an-agent-may-merge-for-the-maintainer.md) | An agent that works for the maintainer may merge a pull request when its checks pass; the maintainer keeps scope, records, governance and releases | Accepted |
