@@ -14,15 +14,21 @@ export async function launch() {
     ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', 'about:blank'],
     { stdio: 'ignore' },
   );
+  let ended = null;
+  chrome.on('error', (err) => { ended = `it could not be run: ${err.message}`; });
+  chrome.on('exit', (code, signal) => { ended = signal ? `it was ended by the signal ${signal}` : `it exited with the code ${code}`; });
   async function json(path, method = 'GET') {
-    for (let i = 0; i < 60; i++) {
+    // A cold start of Chrome on a busy runner takes longer than 12 seconds: wait up to 60.
+    for (let i = 0; i < 300; i++) {
+      if (ended) throw new Error(`chrome did not start: ${ended}`);
       try {
         return await (await fetch(`http://127.0.0.1:${port}${path}`, { method })).json();
       } catch {
         await sleep(200);
       }
     }
-    throw new Error('chrome did not start');
+    chrome.kill();
+    throw new Error('chrome did not start: no answer on its debugging port within 60 seconds');
   }
   const target = await json('/json/new?about:blank', 'PUT');
   const ws = new WebSocket(target.webSocketDebuggerUrl);
