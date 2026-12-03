@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"ritueel.id/ritueel/internal/ceremony/ceremonytest"
+	"ritueel.id/ritueel/internal/rootlist"
 )
 
 // Two calls with equal Options write the same bytes into plan.json and under wanted/: a copy of the
@@ -131,8 +132,10 @@ func TestNowBringsTheEndOfTheRootListToADay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The ends are within the second that the test took, and a month is the month of the calendar.
-		want := start.AddDate(0, 13, 0)
+		// The ends are within the second that the test took, and a month is the month of the calendar:
+		// the day is clamped to the length of the target month (rootlist.ExpiresFor), so a start on the
+		// 31st ends on the 30th of a 30-day month. time.AddDate would roll it into the next month.
+		want := rootlist.ExpiresFor(start)
 		if !end.Equal(want) {
 			t.Errorf("days %d: expires_at %v, want %v", days, end, want)
 		}
