@@ -335,11 +335,12 @@ func unescapeUserID(e string) ([]byte, bool) {
 			if i+4 > len(e) {
 				return nil, false
 			}
-			v, ok := hexv(e[i+2 : i+4])
-			if !ok {
+			// Two hexadecimal digits are one byte: parsed with a size of 8 bits, the value cannot be more than a byte holds.
+			b, err := strconv.ParseUint(e[i+2:i+4], 16, 8)
+			if err != nil {
 				return nil, false
 			}
-			out = append(out, byte(v))
+			out = append(out, byte(b))
 			i += 3
 		case 'u':
 			if i+6 > len(e) {
