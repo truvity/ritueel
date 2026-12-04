@@ -318,7 +318,8 @@ func shownUserID(k int, text string) string {
 func unescapeUserID(e string) ([]byte, bool) {
 	var out []byte
 	hexv := func(h string) (rune, bool) {
-		v, err := strconv.ParseUint(h, 16, 32)
+		// At most four hexadecimal digits are ever given, so 16 bits hold every value, and the conversion to a rune cannot overflow.
+		v, err := strconv.ParseUint(h, 16, 16)
 		return rune(v), err == nil && len(h) > 0
 	}
 	for i := 0; i < len(e); i++ {
