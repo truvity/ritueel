@@ -63,6 +63,21 @@
       ],
       "groupName": "go modules and devbox pins",
       "groupSlug": "go-devbox"
+    },
+    {
+      "description": "The site framework (Astro, Starlight and the Starlight plugins) gets a group of its own: an update of it that breaks the site build must not hold back the other non-major updates, which still merge by themselves.",
+      "matchPackageNames": [
+        "astro",
+        "@astrojs/**",
+        "starlight-*"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "site framework",
+      "groupSlug": "site-framework"
     }
   ],
   "constraintsFiltering": "strict"
