@@ -42,6 +42,12 @@ how-it-works/index.mdx
 how-it-works/cards.mdx
 how-it-works/bundle-and-stick.mdx
 
+# The guides that work today: every step uses a tool that exists, and none needs a command of
+# ritueel that is not built. The other files of docs/guides/ stay working material.
+guides/openpgp-sign-git.md
+guides/openpgp-sign-releases.md
+guides/openpgp-ssh-authentication.md
+
 glossary.md
 roadmap.md
 
