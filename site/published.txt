@@ -8,7 +8,8 @@
 # the reference pages: they have no page, are not listed, and a link to one is a link to its file on
 # GitHub. The design page, design.md, says in brief what the records decide.
 #
-# To publish a page again, add its line here; there is no other step. The sidebar slugs in
+# To publish a page again: add its line here, give it an entry in site/pages.mjs, and make its
+# title its first line (`# Title`) in place of front matter. The sidebar slugs in
 # astro.config.mjs, ui/src/links.test.ts and site/lib/published.mjs read this file too.
 # A line that names no file, a duplicate, a record or a file whose name starts with `_` fails.
 
