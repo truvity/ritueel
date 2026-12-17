@@ -96,7 +96,7 @@ ritueel's own releases are planned to follow the same rule. The proof of a relea
 ## Sources
 
 - [Record 0009](../decisions/0009-release-keys-and-the-keyring.md): the package built from the keyring file, and ritueel's own releases.
-- Its rule 26: `ritueel publish`, the release page and the how-to-verify page.
+- [Record 0009](../decisions/0009-release-keys-and-the-keyring.md), rule 26: `ritueel publish`, the release page and the how-to-verify page.
 - Measured on 2026-11-01 and not repeated since: what `gpg`, `gpgv` and apt do with a revoked key.
 - Read on 2026-11-01 and not repeated since: how the Linux kernel, Tor and smaller tools publish their keys.
 
