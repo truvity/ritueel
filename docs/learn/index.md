@@ -30,7 +30,7 @@ ritueel teaches first. These pages explain how to keep a root key safe, whatever
 
 ## Goals
 
-Each row starts from what you want to do, and names the chain, the keys, what ritueel does and the pages to read in order. The guides are in the repository; a tool a guide uses is planned unless the guide says it is built.
+Each row starts from what you want to do, and names the chain, the keys, what ritueel does and the pages to read in order. Three guides have a page on this site; the others are in the repository. A tool a guide uses is planned unless the guide says it is built.
 
 | Goal | Chain | Keys | What ritueel does | Read |
 |---|---|---|---|---|
