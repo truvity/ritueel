@@ -12,7 +12,7 @@
 // is the emulated colour scheme of a fresh browser profile, with no stored choice (as in check-fit.mjs);
 // animations are set to reduced motion so a picture does not catch one half-way.
 //
-// Default pages: /, /pki/, /learn/, /learn/what-is-a-root/, /how-it-works/, /glossary/, /design/,
+// Default pages: /, /pki/, /learn/, /learn/what-is-a-root/, /how-it-works/, /guides/openpgp-sign-git/, /glossary/, /design/,
 // /status/. --page <path> (may repeat) replaces the list. The run fails (exit 1) when a page is not
 // in the build, when Chrome is not found, and when it saved no picture; a wrong command line exits 2, and
 // so do two pages that would get the same file name (checked before any picture is taken). The module
@@ -31,7 +31,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const USAGE = 'usage: site/scripts/take-pictures.mjs <dist> <out-dir> [--page <path>]...';
-export const DEFAULT_PAGES = ['/', '/pki/', '/learn/', '/learn/what-is-a-root/', '/how-it-works/', '/glossary/', '/design/', '/status/'];
+export const DEFAULT_PAGES = ['/', '/pki/', '/learn/', '/learn/what-is-a-root/', '/how-it-works/', '/guides/openpgp-sign-git/', '/glossary/', '/design/', '/status/'];
 const THEMES = ['light', 'dark'];
 const SIZES = [{ width: 1440, height: 900, mobile: false }, { width: 390, height: 844, mobile: true }];
 const MAX_HEIGHT = 16000; // Chrome cannot make a texture taller than 16384 px

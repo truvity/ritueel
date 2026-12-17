@@ -36,9 +36,9 @@ const USAGE = /usage: site\/scripts\/take-pictures\.mjs <dist> <out-dir> \[--pag
 
 // ---- DEFAULT_PAGES
 
-test('DEFAULT_PAGES holds 8 paths', () => {
+test('DEFAULT_PAGES holds 9 paths', () => {
   assert.ok(Array.isArray(DEFAULT_PAGES));
-  assert.equal(DEFAULT_PAGES.length, 8);
+  assert.equal(DEFAULT_PAGES.length, 9);
 });
 
 test('every default page starts and ends with a slash', () => {
@@ -52,10 +52,10 @@ test('the default pages are all different', () => {
   assert.equal(new Set(DEFAULT_PAGES).size, DEFAULT_PAGES.length);
 });
 
-test('the default pages get 8 different names', () => {
+test('the default pages get 9 different names', () => {
   const names = DEFAULT_PAGES.map(nameOf);
   assert.equal(new Set(names).size, names.length);
-  assert.deepEqual(names, ['home', 'pki', 'learn', 'learn_what-is-a-root', 'how-it-works', 'glossary', 'design', 'status']);
+  assert.deepEqual(names, ['home', 'pki', 'learn', 'learn_what-is-a-root', 'how-it-works', 'guides_openpgp-sign-git', 'glossary', 'design', 'status']);
 });
 
 // ---- nameOf
@@ -144,15 +144,15 @@ test('fileOf: no default file name has two underscores in a row or an underscore
   }
 });
 
-test('fileOf: the 32 default pictures all have different names', () => {
+test('fileOf: the 36 default pictures all have different names', () => {
   const files = [];
   for (const page of DEFAULT_PAGES) {
     for (const theme of THEMES) {
       for (const width of WIDTHS) files.push(fileOf(page, theme, width));
     }
   }
-  assert.equal(files.length, 32);
-  assert.equal(new Set(files).size, 32);
+  assert.equal(files.length, 36);
+  assert.equal(new Set(files).size, 36);
 });
 
 // ---- main: a wrong command line, refused before anything else happens
