@@ -126,6 +126,19 @@ export const pages = {
       'What a bundle holds, and what sits on the USB stick that carries ritueel to the offline system. Not built yet; the directory names on the stick are proposed.',
   },
 
+  'guides/openpgp-sign-git.md': {
+    description:
+      'Sign git commits and tags with an OpenPGP signing subkey on a card, and how GitHub and GitLab decide whether to show a signature as verified.',
+  },
+  'guides/openpgp-sign-releases.md': {
+    description:
+      'Sign release files with a detached OpenPGP signature from a key held in a key store, publish the public key and its fingerprint, and verify downloads safely.',
+  },
+  'guides/openpgp-ssh-authentication.md': {
+    description:
+      'Log in to SSH servers with an OpenPGP authentication subkey that lives on a card, using gpg-agent as the SSH agent or the card through PKCS#11.',
+  },
+
   'glossary.md': {
     description:
       "The words ritueel's pages and records use in one fixed sense each, with the word a page uses when it differs and the record that decides it.",

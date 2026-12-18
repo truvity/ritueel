@@ -12,11 +12,15 @@
 // is the emulated colour scheme of a fresh browser profile, with no stored choice (as in check-fit.mjs);
 // animations are set to reduced motion so a picture does not catch one half-way.
 //
-// Default pages: /, /pki/, /learn/, /learn/what-is-a-root/, /how-it-works/, /glossary/, /design/,
+// The menu is a pane that scrolls by itself, so a picture shows only the part of it that the window shows.
+// Before each picture the script moves the pane until the entry of the current page is in its middle. The
+// page itself is not moved. A page without a menu, and the phone width where the menu is closed, are left as they are.
+//
+// Default pages: /, /pki/, /learn/, /learn/what-is-a-root/, /how-it-works/, /guides/openpgp-sign-git/, /glossary/, /design/,
 // /status/. --page <path> (may repeat) replaces the list. The run fails (exit 1) when a page is not
 // in the build, when Chrome is not found, and when it saved no picture; a wrong command line exits 2, and
 // so do two pages that would get the same file name (checked before any picture is taken). The module
-// can be imported (DEFAULT_PAGES, nameOf, fileOf, main); the run starts only when it is the entry point.
+// can be imported (DEFAULT_PAGES, nameOf, fileOf, SHOW_MENU_ENTRY, main); the run starts only when it is the entry point.
 // It prints one line per picture and a last line with the count.
 //
 // Needs Chrome or Chromium (CHROME, or google-chrome / chromium on PATH) and Node 22+ (global fetch
@@ -31,7 +35,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const USAGE = 'usage: site/scripts/take-pictures.mjs <dist> <out-dir> [--page <path>]...';
-export const DEFAULT_PAGES = ['/', '/pki/', '/learn/', '/learn/what-is-a-root/', '/how-it-works/', '/glossary/', '/design/', '/status/'];
+export const DEFAULT_PAGES = ['/', '/pki/', '/learn/', '/learn/what-is-a-root/', '/how-it-works/', '/guides/openpgp-sign-git/', '/glossary/', '/design/', '/status/'];
 const THEMES = ['light', 'dark'];
 const SIZES = [{ width: 1440, height: 900, mobile: false }, { width: 390, height: 844, mobile: true }];
 const MAX_HEIGHT = 16000; // Chrome cannot make a texture taller than 16384 px
@@ -152,6 +156,24 @@ const SETTLE = `(async () => {
   return document.readyState;
 })()`;
 
+// Moves the menu pane so that the entry of the current page stands in the middle of it; the page does not move.
+// The answer is "no entry" when the page has no menu or no entry in it, and "no pane" when nothing around the
+// entry scrolls (the menu fits, or it is closed, as on a phone). Else it is "menu at <n> px": where the pane stands now.
+export const SHOW_MENU_ENTRY = `(() => {
+  const entry = document.querySelector('nav[aria-label="Main"] a[aria-current="page"]');
+  if (!entry) return 'no entry';
+  let pane = null;
+  for (let el = entry.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+    const overflow = getComputedStyle(el).overflowY;
+    if ((overflow === 'auto' || overflow === 'scroll') && el.scrollHeight > el.clientHeight) { pane = el; break; }
+  }
+  if (!pane) return 'no pane';
+  const p = pane.getBoundingClientRect();
+  const e = entry.getBoundingClientRect();
+  pane.scrollTo({ top: pane.scrollTop + (e.top + e.height / 2) - (p.top + p.height / 2), behavior: 'instant' });
+  return \`menu at \${Math.round(pane.scrollTop)} px\`;
+})()`;
+
 // "/" is home; "/learn/what-is-a-root/" is learn_what-is-a-root. Any other odd character becomes "_" too.
 export const nameOf = (pagePath) => (pagePath === '/' ? 'home' : pagePath.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^_+|_+$/g, '') || 'page');
 
@@ -167,6 +189,8 @@ async function shoot(cdp, base, outDir, path, theme, size) {
   await sleep(500);
   const settled = await cdp.send('Runtime.evaluate', { expression: SETTLE, returnByValue: true, awaitPromise: true });
   if (settled.exceptionDetails) throw new Error(`the page ${path} did not settle: ${JSON.stringify(settled.exceptionDetails)}`);
+  const menu = await cdp.send('Runtime.evaluate', { expression: SHOW_MENU_ENTRY, returnByValue: true });
+  if (menu.exceptionDetails) throw new Error(`the menu of ${path} could not be moved: ${JSON.stringify(menu.exceptionDetails)}`);
   await sleep(300);
   const metrics = await cdp.send('Page.getLayoutMetrics');
   const content = metrics.cssContentSize ?? metrics.contentSize;
@@ -178,7 +202,7 @@ async function shoot(cdp, base, outDir, path, theme, size) {
   if (png.length === 0) throw new Error(`Chrome returned an empty picture of ${path}`);
   const file = join(outDir, fileOf(path, theme, size.width));
   writeFileSync(file, png);
-  return { file, bytes: png.length, width, height, cut: fullHeight > height };
+  return { file, bytes: png.length, width, height, cut: fullHeight > height, menu: menu.result?.value ?? 'no answer' };
 }
 
 // The command line. Returns the exit code: 0 all pictures saved, 1 a failure, 2 a wrong command line
@@ -221,7 +245,7 @@ export async function main(argv) {
         for (const size of SIZES) {
           const r = await shoot(cdp, base, outDir, path, theme, size);
           saved++;
-          console.log(`take-pictures: ${path} ${theme} ${size.width}x${size.height} -> ${r.file} (${r.width}x${r.height}, ${r.bytes} bytes${r.cut ? `, cut at ${MAX_HEIGHT} px` : ''})`);
+          console.log(`take-pictures: ${path} ${theme} ${size.width}x${size.height} -> ${r.file} (${r.width}x${r.height}, ${r.bytes} bytes, ${r.menu}${r.cut ? `, cut at ${MAX_HEIGHT} px` : ''})`);
         }
       }
     }

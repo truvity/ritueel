@@ -6,7 +6,7 @@ ritueel helps one person or a small team keep a private root and an OpenPGP prim
 
 The site at [ritueel.id](https://ritueel.id) teaches first: the logic of keeping root keys and intermediates, the [custody chain](docs/learn/custody-chain.md), the key stores compared in the open, and the whole life of a root. The tools come after, because the steps are mostly manual ceremonies. ritueel is open source (MIT). The program is written in Go; its local page is written in TypeScript (`ui/`).
 
-The guides, tool pages, specifications and research are written under `docs/` and read here on GitHub: the site publishes only the Learn path, a demo, the glossary, where the project stands and the design in brief.
+The tool pages, specifications, research and most guides are written under `docs/` and read here on GitHub: the site publishes only the Learn path, three guides, a demo, the glossary, where the project stands and the design in brief.
 
 > **Status as of 2026-11-15: design phase, no release yet. Five commands are built (`version`, `verify root-list`, `check history`, `new`, `check request`); none of them makes a key or signs anything. The local page exists as code and as a demo (`ui/`, `proto/`).** The eleven decision records are accepted. M0, the written design, is done, and the proofs of M1 are being written up, as the [roadmap](docs/roadmap.md) says.
 
@@ -20,7 +20,7 @@ The guides, tool pages, specifications and research are written under `docs/` an
 | Records | A hash-chained record of every ceremony. |
 | After a ceremony | A printed list of what to do next, and an optional upload of your public OpenPGP key to the keyservers you list (planned). |
 | Personal OpenPGP | A primary key (an existing one may be adopted), daily subkeys on a card, and keyring upkeep. |
-| Teaching | The Learn section, and one guide per ritual and transition with drills on test keys (the guides are read here on GitHub). |
+| Teaching | The Learn section, and one guide per ritual and transition with drills on test keys (three guides are on the site; the others are read here on GitHub). |
 | Guided mode and local page | A guided mode that asks line by line, and a read-only page on localhost. Nothing happens without your confirmation; the PIN and the touch stay on the card. |
 
 ritueel does not sign online, issue leaf certificates or store secrets, and it changes only your bundle. A system that holds intermediates, such as [sluis](https://sluis.id), does that; the two exchange standard formats through a versioned contract and depend on neither each other nor shared code.
