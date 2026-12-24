@@ -354,6 +354,11 @@ func (r *run) adoptionSummary(done *Done, made *AdoptionMade) {
 	}
 	r.console.Err("the key file and the revocation files are in the key directory: %s; copy the key directory to two places, and keep the revocation files apart from the key file", strings.Join(names, ", "))
 	r.console.Err("nothing was published, and the exported file and your own OpenPGP program were not touched")
+	done.NextSteps = adoptionNextSteps(done)
+	r.console.Err("next steps:")
+	for i, step := range done.NextSteps {
+		r.console.Err("%d. %s", i+1, step.Text)
+	}
 	r.console.Out("%s", done.EndLine)
 }
 
@@ -720,6 +725,9 @@ func (r *run) keyDirWords(step string, ad *adoptProgress) string {
 	}
 	return "the key directory holds " + strings.Join(names, ", ")
 }
+
+// setMayStand says whether a stop at a step may leave a root file or a trust set standing: from the step that writes them on, before the record.
+func setMayStand(step string) bool { return step == StepArtifacts || step == StepRecord }
 
 // adoptSetMayStand is setMayStand for the run of an adoption, which knows more: a stop at the artifacts step that did not try to write root.json or the
 // trust set (it made the folders roots/ and trust/ at most) leaves no root file and no trust set, and close does not refuse it.
